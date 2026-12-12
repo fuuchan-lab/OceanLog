@@ -9,6 +9,7 @@ import { useI18n } from '../i18n/useI18n.ts'
 import { MapPicker } from './MapPicker.tsx'
 import { PanZoomImage, type PanZoomHandle } from './PanZoomImage.tsx'
 import { PhotoCapture } from './PhotoCapture.tsx'
+import { Hourglass } from './SyncFeedback.tsx'
 
 interface Props {
   /** 編集する海図。新しく登録する時は null */
@@ -131,7 +132,11 @@ export function ChartEditor({ initial, here, port, onSave, onDelete, onClose }: 
         {mode === 'check' ? null : !chart ? (
           <>
             <p className="muted small">{t('uchart.photoLead')}</p>
-            {busy ? <p className="muted">{t('common.loading')}</p> : <PhotoCapture document maxSide={CHART_MAX_SIDE} label={t('uchart.takePhoto')} onPhoto={(b) => void onPhoto(b)} />}
+            {busy ? (
+              <p className="muted" role="status">
+                <Hourglass /> {t('common.loading')}
+              </p>
+            ) : <PhotoCapture document maxSide={CHART_MAX_SIDE} label={t('uchart.takePhoto')} onPhoto={(b) => void onPhoto(b)} />}
           </>
         ) : (
           <>

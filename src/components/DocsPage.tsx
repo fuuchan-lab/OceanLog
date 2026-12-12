@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SyncState } from '../hooks/useSync.ts'
-import { DriveProgress } from './SyncFeedback.tsx'
+import { DriveProgress, Hourglass } from './SyncFeedback.tsx'
 import { usePhotoUrl } from '../hooks/usePhotoUrl.ts'
 import { deletePhoto, putPhoto } from '../db.ts'
 import { newId } from '../device.ts'
@@ -28,8 +28,9 @@ function Thumb({ id, alt, onOpen }: { id: string; alt: string; onOpen: (url: str
       <img src={url} alt={alt} />
     </button>
   ) : (
-    <div className="thumb thumb-missing" title={t('docs.notYet')}>
-      ⏳
+    // ほかの端末の写真を Google ドライブから取ってくるまでは砂時計
+    <div className="thumb thumb-missing" title={t('docs.notYet')} role="img" aria-label={t('docs.notYet')}>
+      <Hourglass />
     </div>
   )
 }
@@ -384,6 +385,7 @@ export function DocsPage({ profile, onChange, signedIn, sync }: Props) {
             )}
             {ocr?.kind === kind && (
               <p className={`small ${ocr.error ? 'error' : 'muted'}`} role="status">
+                {ocr.progress && <Hourglass />}{' '}
                 {ocr.progress
                   ? t(ocr.progress.phase === 'loading' ? 'ocr.loading' : 'ocr.recognizing', { p: Math.round(ocr.progress.progress * 100) })
                   : (ocr.error ?? ocr.result)}

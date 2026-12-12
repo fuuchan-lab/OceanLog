@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { SyncState } from '../hooks/useSync.ts'
-import { DriveProgress } from './SyncFeedback.tsx'
+import { DriveProgress, Hourglass } from './SyncFeedback.tsx'
 import { newId } from '../device.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { checkMsil, customMsilLayers, isMsilUrl, MSIL_HOWTO, MSIL_PORTAL, MSIL_PRESETS, setMsilLayerOn, type MsilSettings } from '../msil.ts'
@@ -123,7 +123,11 @@ export function MsilSettingsCard({ msil, onChange, signedIn, sync }: { msil: Msi
                 <DriveProgress sync={sync} signedIn={signedIn} savedAt={saved} />
               </>
             )}
-            {check === 'checking' && <div>⏳ {t('msil.checking')}</div>}
+            {check === 'checking' && (
+              <div>
+                <Hourglass /> {t('msil.checking')}
+              </div>
+            )}
             {check === 'ok' && <div>✅ {t('msil.checkOk')}</div>}
             {check === 'failed' && <div className="error">⚠️ {t('msil.checkBadKey')}</div>}
             {check === 'offline' && <div>⚠️ {t('msil.checkNetwork')}</div>}

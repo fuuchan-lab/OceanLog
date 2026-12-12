@@ -6,7 +6,7 @@ import type { SyncState } from '../hooks/useSync.ts'
 import { LOCALES, type TFn } from '../i18n/context.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { GoogleLogo } from './GoogleLogo.tsx'
-import { SyncNowButton } from './SyncFeedback.tsx'
+import { Hourglass, LoadingBanner, SyncNowButton } from './SyncFeedback.tsx'
 
 interface Props {
   auth: GoogleAuth
@@ -55,6 +55,13 @@ export function Header({ auth, sync, unsyncedCount }: Props) {
           </button>
         </div>
       </header>
+
+      {/* ログイン直後: ドライブにつないでいる間と、最初の読み込みが終わるまでは砂時計を出す（失敗したら消える） */}
+      {connecting ? (
+        <LoadingBanner text={t('loading.connecting')} />
+      ) : account && sync.status === 'syncing' && sync.lastSyncAt === null ? (
+        <LoadingBanner text={t('loading.firstSync')} />
+      ) : null}
 
       {auth.notice && (
         <p
@@ -136,7 +143,7 @@ function AccountModal({ auth, sync, unsyncedCount, onClose }: ModalProps) {
         <p className="muted">{t('account.storage', { folder: driveConfig.folderName })}</p>
         <p className="muted small">{t('account.shared')}</p>
         <p className={sync.status === 'error' ? 'error' : 'muted'} role="status">
-          {syncText(sync, unsyncedCount, t, LOCALES[lang])}
+          {sync.status === 'syncing' && <Hourglass />} {syncText(sync, unsyncedCount, t, LOCALES[lang])}
         </p>
         {sync.status === 'error' && sync.error && (
           <p className="muted small">

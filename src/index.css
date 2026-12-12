@@ -2778,16 +2778,35 @@ button:not(:disabled):active {
   transform: scale(0.9);
 }
 
-/* 処理中のくるくる */
-.spinner {
+/* 待っている間の砂時計: ゆっくりひっくり返る（Google ドライブの読み書き・書き出しなど） */
+.hourglass {
   display: inline-block;
-  width: 1em;
-  height: 1em;
-  border: 3px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  vertical-align: -0.15em;
-  animation: spin 0.8s linear infinite;
+  font-size: 1.2rem;
+  line-height: 1;
+  animation: hourglass-turn 1.6s ease-in-out infinite;
+}
+@keyframes hourglass-turn {
+  0%,
+  40% {
+    transform: rotate(0deg);
+  }
+  90%,
+  100% {
+    transform: rotate(180deg);
+  }
+}
+/* 砂時計＋何をしているかのお知らせ（押しても何も起きないので、指の形にしない） */
+.loading-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: default;
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hourglass {
+    animation: none;
+  }
 }
 @keyframes spin {
   to {
@@ -2816,16 +2835,8 @@ button.sync-now.is-failed {
   display: inline-block;
   font-weight: 600;
 }
-.drive-busy {
-  animation: blink 1.2s ease-in-out infinite;
-}
 .drive-done {
   color: var(--ok-text);
-}
-@keyframes blink {
-  50% {
-    opacity: 0.45;
-  }
 }
 
 /* 上の Google ボタン: 同期中・送信待ちは、アイコンの周りがくるくる回る */

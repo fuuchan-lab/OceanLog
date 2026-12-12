@@ -7,6 +7,7 @@ import type { Quad, RGBAImage } from '../scan/document.ts'
 import { canvasToJpeg, findDocument, loadPhoto, makeDocument, toCanvas } from '../scan/scanImage.ts'
 import { CameraModal } from './CameraModal.tsx'
 import { ScanModal } from './ScanModal.tsx'
+import { Hourglass } from './SyncFeedback.tsx'
 
 type Stage = { kind: 'idle' } | { kind: 'loading' } | { kind: 'adjust'; image: RGBAImage; quad: Quad; found: boolean } | { kind: 'processing' }
 
@@ -91,7 +92,11 @@ export function PhotoCapture({ label, document: isDoc, onPhoto, maxSide }: Props
           {t('capture.pick')}
         </button>
       </div>
-      {busy && <p className="muted small">{stage.kind === 'loading' ? t('scan.loading') : t('scan.processing')}</p>}
+      {busy && (
+        <p className="muted small" role="status">
+          <Hourglass /> {stage.kind === 'loading' ? t('scan.loading') : t('scan.processing')}
+        </p>
+      )}
       {error && <p className="error small">{error}</p>}
       <input
         ref={cameraRef}

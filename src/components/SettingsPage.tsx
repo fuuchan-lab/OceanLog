@@ -10,7 +10,7 @@ import type { HomePort, Profile } from '../profile.ts'
 import { isValidTileUrl, type Settings } from '../settings.ts'
 import type { ThemePreference } from '../theme.ts'
 import { syncText } from './Header.tsx'
-import { DriveProgress, driveSettled, SyncNowButton } from './SyncFeedback.tsx'
+import { DriveProgress, driveSettled, Hourglass, SyncNowButton } from './SyncFeedback.tsx'
 import { MapPicker } from './MapPicker.tsx'
 import { SliderField } from './SliderField.tsx'
 import { ChartEditor } from './ChartEditor.tsx'
@@ -219,7 +219,7 @@ export function SettingsPage({ auth, sync, unsyncedCount, profile, onProfile: on
             <p className="muted small">{t('account.storage', { folder: driveConfig.folderName })}</p>
             <p className="muted small">{t('account.prefsShared')}</p>
             <p className="muted small" role="status">
-              {syncText(sync, unsyncedCount, t, LOCALES[lang])}
+              {sync.status === 'syncing' && <Hourglass />} {syncText(sync, unsyncedCount, t, LOCALES[lang])}
             </p>
             <div className="row gap">
               <SyncNowButton sync={sync} />

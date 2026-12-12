@@ -10,6 +10,7 @@ import { LOCALES } from '../i18n/context.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { MARK_ICONS, type Mark, type TrackPoint } from '../types.ts'
 import { MarkForm } from './MarkForm.tsx'
+import { LoadingBanner } from './SyncFeedback.tsx'
 
 interface Props {
   log: LogState
@@ -49,7 +50,8 @@ export function LogPage({ log, account, onShowTrack, onShowMark, onBack }: Props
   const [format, setFormat] = useState<ExportFormat>('gpx')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [includeMarks, setIncludeMarks] = useState(true)
-  const [busy, setBusy] = useState(false)
+  // 書き出し中の保存先（砂時計のお知らせの文言を変える）。終わったら null
+  const [busy, setBusy] = useState<'device' | 'drive' | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [editing, setEditing] = useState<Mark | null>(null)
 
@@ -70,7 +72,7 @@ export function LogPage({ log, account, onShowTrack, onShowMark, onBack }: Props
   }
 
   const run = async (to: 'device' | 'drive') => {
-    setBusy(true)
+    setBusy(to)
     setMessage(null)
     try {
       const data = await buildData()
@@ -87,7 +89,7 @@ export function LogPage({ log, account, onShowTrack, onShowMark, onBack }: Props
       console.error('[export]', e)
       setMessage({ ok: false, text: `${t('export.failed')} (${e instanceof Error ? e.message : String(e)})` })
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
@@ -189,13 +191,14 @@ export function LogPage({ log, account, onShowTrack, onShowMark, onBack }: Props
           <input type="checkbox" checked={includeMarks} onChange={(e) => setIncludeMarks(e.target.checked)} />
           {t('export.includeMarks', { n: log.marks.length })}
         </label>
-        <button className="primary" disabled={busy} onClick={() => void run('device')}>
+        <button className="primary" disabled={busy !== null} onClick={() => void run('device')}>
           ⬇️ {t('export.device')}
         </button>
-        <button className="secondary" disabled={busy || !account} onClick={() => void run('drive')}>
+        <button className="secondary" disabled={busy !== null || !account} onClick={() => void run('drive')}>
           {t('export.drive')}
         </button>
         {!account && <p className="muted small">{t('export.loginHint')}</p>}
+        {busy && <LoadingBanner text={t(busy === 'drive' ? 'loading.exportDrive' : 'loading.exportDevice')} />}
         {message && (
           <p className={message.ok ? 'ok-text small' : 'error small'} role="status">
             {message.text}
