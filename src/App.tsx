@@ -145,7 +145,8 @@ export default function App() {
     }),
     [],
   )
-  const sync = useSync(auth.account, profileAccess, prefsAccess, () => void log.reload())
+  // トークンの取り直しを待つ間は、ドライブとの同期をしない
+  const sync = useSync(auth.needsReauth ? null : auth.account, profileAccess, prefsAccess, () => void log.reload())
   requestSync.current = sync.request
 
   const port = profile.ports.find((p) => p.id === profile.activePortId) ?? profile.ports[0] ?? null
