@@ -100,6 +100,7 @@ function vesselMarkers(list: Vessel[], fix: Fix | null, now: number, t: TFn): { 
 /** 海図の画面。現在地・航跡の記録（出港・帰港）・地点の登録・オフライン用の保存 */
 export function ChartPage({ geo, log, profile, settings, onSettings, onSelectPort, shownTrack, onClearShown, focus, hazards, msil, onMsil, onMapCenter }: Props) {
   const [msilError, setMsilError] = useState(false)
+  const [depthError, setDepthError] = useState(false)
   const { t, lang } = useI18n()
   const { fix } = geo
   const [follow, setFollow] = useState(true)
@@ -170,6 +171,7 @@ export function ChartPage({ geo, log, profile, settings, onSettings, onSelectPor
           hazards={hazards}
           msil={msil}
           onMsilError={() => setMsilError(true)}
+          onDepthError={() => setDepthError(true)}
           userCharts={profile.charts}
           vessels={settings.vessels ? shownVessels.markers : []}
         />
@@ -268,10 +270,14 @@ export function ChartPage({ geo, log, profile, settings, onSettings, onSelectPor
               {t('layer.seamarks')}
             </label>
             <label className="check">
-              <input type="checkbox" checked={settings.gsiDepth} onChange={(e) => onSettings({ ...settings, gsiDepth: e.target.checked })} />
+              <input type="checkbox" checked={settings.gsiDepth} onChange={(e) => {
+                setDepthError(false)
+                onSettings({ ...settings, gsiDepth: e.target.checked })
+              }} />
               {t('layer.gsiDepth')}
             </label>
             {settings.gsiDepth && <p className="muted small">{t('layer.gsiDepthNote')}</p>}
+            {settings.gsiDepth && depthError && <p className="error small">{t('layer.gsiDepthError')}</p>}
             <label className="check">
               <input type="checkbox" checked={settings.vessels} onChange={(e) => onSettings({ ...settings, vessels: e.target.checked })} />
               {t('layer.vessels')}

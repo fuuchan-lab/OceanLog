@@ -3,7 +3,8 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 // 地図・海図のタイル。見た範囲と、出港前に保存した範囲（src/tiles.ts の TILE_CACHE）を、電波がない時に表示する
-const TILE_HOSTS = /^https:\/\/(cyberjapandata\.gsi\.go\.jp|tile\.openstreetmap\.org|tiles\.openseamap\.org|wms\.gebco\.net)\//
+// 今の水面の形（.pmtiles）は、大きなファイルの一部ずつを取得するので、ここでは扱わない（src/waterMask.ts が保存する）
+const TILE_HOSTS = /^https:\/\/(cyberjapandata\.gsi\.go\.jp(?!.*\.pmtiles)|tile\.openstreetmap\.org|tiles\.openseamap\.org|wms\.gebco\.net)\//
 
 // https://vite.dev/config/
 export default defineConfig({

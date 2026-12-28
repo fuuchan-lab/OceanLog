@@ -9,6 +9,7 @@
  */
 import type { LatLon } from './geo.ts'
 import type { BaseLayer } from './settings.ts'
+import { WATER_CACHE } from './waterMask.ts'
 
 export interface TileSource {
   url: string
@@ -48,9 +49,10 @@ export const SEAMARKS: TileSource = {
 
 /**
  * 国土地理院の沿岸海域土地条件図（等深線と海底の地形の分類）。平成元年以降の調査（ccm1）と、昭和63年以前の調査（ccm2）。
- * 整備されているのは一部の沿岸だけで、タイルはズーム14〜16。地図に半透明で重ねる
+ * 整備されているのは一部の沿岸だけで、タイルはズーム14〜16。後の方（新しい調査）を上に描く。
+ * 調査の後の埋め立てが入っていないので、今の水面の所だけに重ねる（coastalLayer.ts）
  */
-export const GSI_COASTAL: TileSource[] = ['ccm1', 'ccm2'].map((id) => ({
+export const GSI_COASTAL: TileSource[] = ['ccm2', 'ccm1'].map((id) => ({
   url: `https://cyberjapandata.gsi.go.jp/xyz/${id}/{z}/{x}/{y}.png`,
   attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>（沿岸海域土地条件図）',
   maxZoom: 16,
@@ -155,5 +157,5 @@ export async function cachedTileCount(): Promise<number> {
 }
 
 export async function clearTiles() {
-  if (typeof caches !== 'undefined') await caches.delete(TILE_CACHE)
+  if (typeof caches !== 'undefined') await Promise.all([caches.delete(TILE_CACHE), caches.delete(WATER_CACHE)])
 }
