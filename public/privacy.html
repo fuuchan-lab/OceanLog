@@ -15,7 +15,7 @@
     <section lang="ja">
       <h1>プライバシーポリシー（海ログ）</h1>
       <p>海ログ（以下「本アプリ」）は、小型船舶・水上オートバイで海に出る人のための航行支援アプリです。</p>
-      <p>最終更新：2026年11月19日</p>
+      <p>最終更新：2026年12月30日</p>
       <h2>扱う情報</h2>
       <ul>
         <li>現在地（緯度・経度・速度・針路）と、航行モード中に1分おきに記録する航跡、利用者が記録した地点</li>
@@ -37,7 +37,7 @@
         <li>気象庁（注意報・警報）、国土地理院（地図・地名の検索・住所への変換）</li>
         <li>OpenStreetMap・OpenSeaMap・GEBCO（地図・海図記号・水深）、Overpass API（暗岩・沈船など）</li>
         <li>周りの船（AIS）の表示のため、開発者が運用する中継サーバー（Cloudflare Workers）に、地図で見ている範囲を送ります。中継サーバーは aisstream.io のデータから、その範囲の船だけを返し、利用者を識別する情報は記録しません。</li>
-        <li>Windy（風のマップを開いた時だけ）、海しる（海上保安庁。利用者が API キーを設定した場合だけ）</li>
+        <li>Windy（風のマップがある「波・気象」の画面を開いた時だけ）、海しる（海上保安庁。利用者が API キーを設定した場合だけ）</li>
       </ul>
       <h2>文字の読み取り</h2>
       <p>免許証・船舶検査手帳の文字の読み取りは、端末の中で行います。画像を外部に送りません（読み取りの部品は、初回に cdn.jsdelivr.net から読み込みます）。</p>
@@ -54,7 +54,7 @@
     <section lang="en">
       <h1>Privacy Policy (OceanLog)</h1>
       <p>OceanLog ("the app") is a navigation aid for people who go to sea in small boats and personal watercraft.</p>
-      <p>Last updated: November 19, 2026</p>
+      <p>Last updated: December 30, 2026</p>
       <h2>Information handled</h2>
       <ul>
         <li>Your current location (latitude, longitude, speed, course), the track recorded every minute while underway, and points you save</li>
@@ -76,7 +76,7 @@
         <li>Japan Meteorological Agency (warnings) and GSI Japan (maps, place search, reverse geocoding)</li>
         <li>OpenStreetMap, OpenSeaMap and GEBCO (maps, seamarks, depth), Overpass API (rocks, wrecks, etc.)</li>
         <li>To show nearby ships (AIS), the area you are viewing is sent to a relay server run by the developer on Cloudflare Workers. It returns only the ships in that area from aisstream.io data and does not record anything that identifies you.</li>
-        <li>Windy (only when you open the wind map) and Umishiru by the Japan Coast Guard (only if you set an API key)</li>
+        <li>Windy (only when you open the Sea &amp; weather page, which shows its wind map) and Umishiru by the Japan Coast Guard (only if you set an API key)</li>
       </ul>
       <h2>Text recognition</h2>
       <p>Text on licenses and inspection books is read on your device. Images are not sent anywhere (the recognition components are downloaded once from cdn.jsdelivr.net).</p>

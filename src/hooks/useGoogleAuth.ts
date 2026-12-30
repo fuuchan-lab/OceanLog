@@ -33,6 +33,9 @@ export interface Notice {
   detail?: string
 }
 
+/** ログアウトした時の「端末の記録を未送信に戻す」処理。終わる前に次のアカウントの同期を始めないように待つ */
+let unsyncing: Promise<void> = Promise.resolve()
+
 // 開発時の StrictMode で復元処理が2回走らないようにする
 let restoreStarted = false
 
@@ -75,9 +78,12 @@ export function useGoogleAuth() {
     if (n.kind === 'ok') setTimeout(() => setNotice((cur) => (cur === n ? null : cur)), 8000)
   }, [])
 
-  /** ログインしてドライブのフォルダーを確保する。成功したら true */
+  /**
+   * ログインしてドライブのフォルダーを確保する。成功したら true。
+   * restoring は開いた時の無言の復元、reauth は期限が切れた後の取り直し
+   */
   const connect = useCallback(
-    async (prompt: string | null = null, restoring = false): Promise<boolean> => {
+    async (prompt: string | null = null, restoring = false, reauth = false): Promise<boolean> => {
       if (!isDriveConfigured()) {
         say({ kind: 'error', key: 'notice.noClientId' })
         return false
@@ -93,6 +99,11 @@ export function useGoogleAuth() {
           await getAccessToken(true, prompt)
         }
         const folderId = await ensureFolder()
+        await unsyncing
+        // 保存先のフォルダーが前回と違う（ドライブで消して作り直した・別のアカウント）なら、端末の記録を全部送り直す。
+        // 送り直さないと「ドライブに無い = 他の端末で削除した」とみなして、端末の航跡まで消してしまう
+        const before = loadCachedAccount()?.folderId
+        if (before && before !== folderId) await markAllUnsynced()
         const info = await fetchUserInfo()
         setSession(true)
         const next = { email: info.email, name: info.name, avatarUrl: info.picture, folderId }
@@ -104,7 +115,7 @@ export function useGoogleAuth() {
       } catch (e) {
         // 電波がないだけなら、ログインを取り消さない。前回のアカウントのまま開き、ネットが戻ったら再接続する
         const cached = loadCachedAccount()
-        if (restoring && cached && (isNetworkError(e) || navigator.onLine === false)) {
+        if ((restoring || reauth) && cached && (isNetworkError(e) || navigator.onLine === false)) {
           offlineRestored.current = true
           setAccount(cached)
           return true
@@ -160,9 +171,14 @@ export function useGoogleAuth() {
   // 「取り直し待ち」はここでは解除しない（解除すると、トークンが届く前に同期が始まって失敗する）。connect の成功時か、失敗でログアウトする時に解除する
   useEffect(() => {
     if (!needsReauth) return
+    let busy = false
     const onClick = () => {
-      document.removeEventListener('click', onClick, true)
-      void connect()
+      // 電波がない間は待つ（ここで失敗させて、ログアウトしない）
+      if (busy || navigator.onLine === false) return
+      busy = true
+      void connect(null, false, true).finally(() => {
+        busy = false
+      })
     }
     document.addEventListener('click', onClick, true)
     return () => document.removeEventListener('click', onClick, true)
@@ -174,10 +190,13 @@ export function useGoogleAuth() {
     }
   }, [connect, say])
 
+  /** 使っている間にログインの期限が切れた。次のタップで取り直す（それまで同期しない） */
+  const expire = useCallback(() => setNeedsReauth(true), [])
+
   const signOut = useCallback(() => {
     setLoginHint(null)
     signOutDrive()
-    void markAllUnsynced()
+    unsyncing = markAllUnsynced().catch(() => {})
     saveCachedAccount(null)
     offlineRestored.current = false
     setNeedsReauth(false)
@@ -186,7 +205,7 @@ export function useGoogleAuth() {
 
   const switchAccount = useCallback(async () => {
     signOutDrive()
-    void markAllUnsynced()
+    unsyncing = markAllUnsynced().catch(() => {})
     saveCachedAccount(null)
     offlineRestored.current = false
     setNeedsReauth(false)
@@ -196,7 +215,7 @@ export function useGoogleAuth() {
     }
   }, [connect, say])
 
-  return { account, needsReauth, connecting, notice, dismissNotice: () => setNotice(null), login, signOut, switchAccount }
+  return { account, needsReauth, connecting, notice, dismissNotice: () => setNotice(null), login, signOut, switchAccount, expire }
 }
 
 export type GoogleAuth = ReturnType<typeof useGoogleAuth>

@@ -82,7 +82,8 @@ export function useConditions(pos: LatLon | null) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (needs && navigator.onLine !== false) void refresh()
-  }, [needs, refresh])
+    // last も見る: 取得している間に場所（現在地⇔出航地）を切り替えた時、届いた後に新しい場所の分を取り直す
+  }, [needs, last, refresh])
 
   useEffect(() => {
     const onOnline = () => void refresh()
@@ -90,7 +91,7 @@ export function useConditions(pos: LatLon | null) {
       if (document.visibilityState === 'visible' && last && Date.now() - last.fetchedAt > REFRESH_MS) void refresh()
     }
     const timer = setInterval(() => {
-      if (navigator.onLine !== false) void refresh()
+      if (navigator.onLine !== false && document.visibilityState === 'visible') void refresh()
     }, REFRESH_MS)
     window.addEventListener('online', onOnline)
     document.addEventListener('visibilitychange', onVisible)

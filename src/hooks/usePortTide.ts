@@ -30,6 +30,22 @@ export function usePortTide(port: HomePort | null) {
   const [data, setData] = useState<Cached | null>(() => (port ? load(port) : null))
   const [error, setError] = useState<string | null>(null)
 
+  // 電波が戻った時・画面に戻った時・一定の時間ごとに、古くなっていれば取り直す
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === 'visible') setTick((n) => n + 1)
+    }
+    const timer = setInterval(check, 10 * 60_000)
+    window.addEventListener('online', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('online', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [])
+
   useEffect(() => {
     if (!port) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -37,7 +53,7 @@ export function usePortTide(port: HomePort | null) {
       return
     }
     const cached = load(port)
-    setData(cached)
+    setData((cur) => (cur && cached && cur.fetchedAt === cached.fetchedAt && cur.lat === cached.lat && cur.lon === cached.lon ? cur : cached))
     if (cached && Date.now() - cached.fetchedAt < REFRESH_MS) return
     if (navigator.onLine === false) return
     let cancelled = false
@@ -59,7 +75,7 @@ export function usePortTide(port: HomePort | null) {
     return () => {
       cancelled = true
     }
-  }, [port])
+  }, [port, tick])
 
   return { seaLevel: data?.seaLevel ?? [], fetchedAt: data?.fetchedAt ?? null, error }
 }

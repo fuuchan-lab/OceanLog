@@ -32,6 +32,9 @@ function loadLastFix(): Fix | null {
   }
 }
 
+/** 最後の位置を保存する間隔（位置は1秒ごとに届くので、毎回は書き込まない） */
+const SAVE_FIX_MS = 10_000
+
 /** 止まっているとみなす速さ (m/s)。GPS の揺れで針路がふらつかないように */
 const STILL_MS = 0.4
 
@@ -50,6 +53,7 @@ export function useGeolocation(): GeoState & { stale: boolean } {
       return
     }
     let prev: Fix | null = null
+    let savedAt = 0
     const id = navigator.geolocation.watchPosition(
       (p) => {
         const base = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, t: p.timestamp }
@@ -66,6 +70,8 @@ export function useGeolocation(): GeoState & { stale: boolean } {
         prev = fix
         setFresh(true)
         setState({ fix, errorCode: null, errorDetail: null })
+        if (Date.now() - savedAt < SAVE_FIX_MS) return
+        savedAt = Date.now()
         try {
           localStorage.setItem(LAST_FIX_KEY, JSON.stringify(fix))
         } catch {

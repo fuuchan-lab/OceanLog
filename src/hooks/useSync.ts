@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { describeError, isNetworkError } from '../errors.ts'
+import { describeError, isNetworkError, needsUserGesture } from '../errors.ts'
 import { syncAll, type PrefsAccess, type ProfileAccess } from '../sync.ts'
 import type { DriveAccount } from './useGoogleAuth.ts'
 
@@ -15,7 +15,7 @@ export interface SyncState {
 }
 
 /** ログイン中は、記録を変えた時・ネットが戻った時・定期的に、Google ドライブと同期する */
-export function useSync(account: DriveAccount | null, profile: ProfileAccess, prefs: PrefsAccess, onRemoteChange: () => void): SyncState {
+export function useSync(account: DriveAccount | null, profile: ProfileAccess, prefs: PrefsAccess, onRemoteChange: () => void, onAuthExpired: () => void): SyncState {
   const [status, setStatus] = useState<SyncState['status']>('idle')
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -25,11 +25,13 @@ export function useSync(account: DriveAccount | null, profile: ProfileAccess, pr
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const folderId = account?.folderId ?? null
   const onRemoteChangeRef = useRef(onRemoteChange)
+  const onAuthExpiredRef = useRef(onAuthExpired)
   const profileRef = useRef(profile)
   const prefsRef = useRef(prefs)
   const syncNowRef = useRef<() => Promise<void>>(async () => {})
   useEffect(() => {
     onRemoteChangeRef.current = onRemoteChange
+    onAuthExpiredRef.current = onAuthExpired
     profileRef.current = profile
     prefsRef.current = prefs
   })
@@ -60,6 +62,8 @@ export function useSync(account: DriveAccount | null, profile: ProfileAccess, pr
       onRemoteChangeRef.current()
     } catch (e) {
       console.error('[sync]', e)
+      // ログインの期限（約1時間）が切れ、操作なしでは取り直せなかった: 次に画面をタップした時に取り直す
+      if (needsUserGesture(e)) onAuthExpiredRef.current()
       setStatus(isNetworkError(e) ? 'offline' : 'error')
       setError(describeError(e))
     } finally {
@@ -88,10 +92,19 @@ export function useSync(account: DriveAccount | null, profile: ProfileAccess, pr
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void syncNow()
     const onOnline = () => void syncNow()
-    const interval = setInterval(() => void syncNow(), 5 * 60_000)
+    // 画面に出ていない間は、定期的な同期をしない（電池と通信の節約）。戻った時に同期する
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void syncNow()
+    }
+    const interval = setInterval(onVisible, 5 * 60_000)
+    document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('online', onOnline)
     return () => {
       clearInterval(interval)
+      // ログアウトした後に、前のアカウントへ送らない
+      clearTimeout(timer.current)
+      setPending(false)
+      document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('online', onOnline)
     }
   }, [folderId, syncNow])

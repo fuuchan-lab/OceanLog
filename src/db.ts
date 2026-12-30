@@ -71,6 +71,16 @@ export async function putTrack(track: StoredTrack) {
   await (await getDB()).put('tracks', track)
 }
 
+/** 今の内容をもとに航跡を書き換える（読んでから書くまでの間に、別の変更が入って消えないように1つの処理で行う） */
+export async function updateTrack(id: string, update: (t: StoredTrack) => StoredTrack): Promise<StoredTrack | undefined> {
+  const tx = (await getDB()).transaction('tracks', 'readwrite')
+  const cur = await tx.store.get(id)
+  const next = cur && update(cur)
+  if (next && next !== cur) await tx.store.put(next)
+  await tx.done
+  return next
+}
+
 export async function addPoint(point: TrackPoint) {
   await (await getDB()).put('points', point)
 }
@@ -111,13 +121,22 @@ export async function markAllUnsynced() {
   for (const t of await tx.objectStore('tracks').getAll()) await tx.objectStore('tracks').put({ ...t, synced: false, remoteModified: undefined })
   await tx.done
   const photos = db.transaction('photos', 'readwrite')
-  for (const p of await photos.store.getAll()) await photos.store.put({ ...p, synced: false })
+  // 写真は大きいので、1枚ずつ読む
+  for (let c = await photos.store.openCursor(); c; c = await c.continue()) await c.update({ ...c.value, synced: false })
   await photos.done
+  photoSynced.clear()
 }
+
+/** 写真が同期済みか。同期のたびに、全部の写真の中身を読み込まないように覚えておく */
+const photoSynced = new Map<string, boolean>()
+/** アプリを開いてから、この端末で足した写真 */
+const freshPhotos = new Set<string>()
 
 export async function putPhoto(id: string, blob: Blob, synced = false) {
   const data = await blob.arrayBuffer()
   await (await getDB()).put('photos', { id, data, type: blob.type || 'image/jpeg', synced })
+  photoSynced.set(id, synced)
+  if (!synced) freshPhotos.add(id)
 }
 
 export async function getPhoto(id: string): Promise<Blob | null> {
@@ -125,16 +144,29 @@ export async function getPhoto(id: string): Promise<Blob | null> {
   return p ? new Blob([p.data], { type: p.type }) : null
 }
 
-export async function getAllPhotoInfo(): Promise<{ id: string; synced: boolean }[]> {
-  return (await (await getDB()).getAll('photos')).map((p) => ({ id: p.id, synced: p.synced }))
+export async function getAllPhotoInfo(): Promise<{ id: string; synced: boolean; fresh: boolean }[]> {
+  const db = await getDB()
+  const out: { id: string; synced: boolean; fresh: boolean }[] = []
+  for (const id of await db.getAllKeys('photos')) {
+    let synced = photoSynced.get(id)
+    if (synced === undefined) {
+      synced = (await db.get('photos', id))?.synced ?? false
+      photoSynced.set(id, synced)
+    }
+    out.push({ id, synced, fresh: freshPhotos.has(id) })
+  }
+  return out
 }
 
 export async function markPhotoSynced(id: string) {
   const db = await getDB()
   const cur = await db.get('photos', id)
-  if (cur) await db.put('photos', { ...cur, synced: true })
+  if (!cur) return
+  await db.put('photos', { ...cur, synced: true })
+  photoSynced.set(id, true)
 }
 
 export async function deletePhoto(id: string) {
   await (await getDB()).delete('photos', id)
+  photoSynced.delete(id)
 }

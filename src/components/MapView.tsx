@@ -68,8 +68,15 @@ interface Props {
 
 type RotatableMap = L.Map & { setBearing: (deg: number) => void; getBearing: () => number }
 
-/** 自船の矢印の向き（画面の上からの角度）。地図を回している時は、その分を足す */
-const shipCourse = (course: number | null, rotation: number) => (course === null ? null : Math.round((course + rotation + 360) % 360))
+/** 前に見ていた場所（別の画面に切り替えて戻った時に、同じ所を開く） */
+let lastView: { center: L.LatLngExpression; zoom: number } | null = null
+
+/**
+ * 船の絵の向き。地図を回した分は CSS の変数 --map-rot で足す。
+ * 向きを変えている間は1秒に何度も角度が変わるので、そのたびに絵を作り直さず、変数1つを書き換えて回す
+ */
+const turn = (course: number) => `transform:rotate(calc(${course}deg + var(--map-rot, 0deg)))`
+const roundCourse = (course: number | null) => (course === null ? null : Math.round(course) % 360)
 
 const shipIcon = (course: number | null) =>
   L.divIcon({
@@ -79,7 +86,7 @@ const shipIcon = (course: number | null) =>
     html:
       course === null
         ? '<svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="8" class="ship-body"/><circle cx="17" cy="17" r="3" fill="#fff"/></svg>'
-        : `<svg viewBox="0 0 34 34" style="transform:rotate(${course}deg)"><path d="M17 3 25 29 17 24 9 29z" class="ship-body"/></svg>`,
+        : `<svg viewBox="0 0 34 34" style="${turn(course)}"><path d="M17 3 25 29 17 24 9 29z" class="ship-body"/></svg>`,
   })
 
 /** 海図の記号に近い絵（暗岩: ＋と点線の円、洗岩: ＋と4つの点、干出岩: ＊、沈船、障害物） */
@@ -98,7 +105,8 @@ export const hazardIcon = (kind: Hazard['kind'], level: WaterLevel, mine = false
     className: `hazard-icon${mine ? ' hazard-mine' : ''}`,
     iconSize: [32, 32],
     iconAnchor: [16, 16],
-    html: `<svg viewBox="0 0 32 32">${hazardSvg(kind, level)}</svg>`,
+    // 白い縁取りは、同じ形を太い白線で下に描く（filter の影は、数が多いと地図を動かす時に重い）
+    html: `<svg viewBox="0 0 32 32"><g class="hz-halo">${hazardSvg(kind, level)}</g>${hazardSvg(kind, level)}</svg>`,
   })
 
 /** 周りの船: 上から見た船の形を、向いている方向に回す。向きが分からなければ菱形 */
@@ -110,7 +118,7 @@ const vesselIcon = (kind: VesselKind, moving: boolean, warn: boolean, course: nu
     html:
       course === null
         ? '<svg viewBox="0 0 26 26"><path d="M13 5 21 13 13 21 5 13z" class="vessel-body"/></svg>'
-        : `<svg viewBox="0 0 26 26" style="transform:rotate(${course}deg)">${warn ? '<circle cx="13" cy="13" r="12" class="vessel-ring"/>' : ''}<path d="M13 2C16 5 17.5 9 17.5 14V23H8.5V14C8.5 9 10 5 13 2z" class="vessel-body"/></svg>`,
+        : `<svg viewBox="0 0 26 26" style="${turn(course)}">${warn ? '<circle cx="13" cy="13" r="12" class="vessel-ring"/>' : ''}<path d="M13 2C16 5 17.5 9 17.5 14V23H8.5V14C8.5 9 10 5 13 2z" class="vessel-body"/></svg>`,
   })
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -152,6 +160,7 @@ export function MapView({ settings, fix, follow, onUserMove, livePoints, shownTr
     myCharts?: L.GridLayer
     custom?: L.TileLayer
     ship?: L.Marker
+    shipCourse?: number | null
     accuracy?: L.Circle
     live?: L.LayerGroup
     shown?: L.LayerGroup
@@ -173,11 +182,12 @@ export function MapView({ settings, fix, follow, onUserMove, livePoints, shownTr
     const start = fix ?? ports[0] ?? { lat: 35.3, lon: 139.5 }
     // 回転は、アプリが setBearing で決める（指での回転・プラグインのボタンやコンパスは使わない）
     const options = { zoomControl: true, attributionControl: true, rotate: true, bearing: 0, rotateControl: false, touchRotate: false, shiftKeyRotate: false, compassBearing: false }
-    const m = L.map(el.current, options as L.MapOptions).setView([start.lat, start.lon], fix ? 13 : 10)
+    const m = L.map(el.current, options as L.MapOptions).setView(lastView?.center ?? [start.lat, start.lon], lastView?.zoom ?? (fix ? 13 : 10))
     L.control.scale({ imperial: false, metric: true, position: 'bottomleft' }).addTo(m)
     m.on('dragstart', () => cb.current.onUserMove())
     const report = () => {
       const c = m.getCenter()
+      lastView = { center: c, zoom: m.getZoom() }
       cb.current.onCenter({ lat: c.lat, lon: c.lng }, m.getZoom())
     }
     m.on('moveend', report)
@@ -222,7 +232,7 @@ export function MapView({ settings, fix, follow, onUserMove, livePoints, shownTr
     }
   }, [settings.baseLayer, settings.seamarks, settings.customTileUrl, settings.customTileAttribution, settings.gsiDepth])
 
-  // 自分の海図（写真・スキャン）。基準点・画像・濃さが変わったら作り直す
+  // 自分の海図（写真・スキャン）。基準点・画像が変わったら作り直す
   const chartsSig = settings.myCharts ? userCharts.map((c) => `${c.id}:${c.points.map((p) => `${p.px},${p.py},${p.lat},${p.lon}`).join(';')}`).join('|') : ''
   useEffect(() => {
     const m = map.current
@@ -231,7 +241,11 @@ export function MapView({ settings, fix, follow, onUserMove, livePoints, shownTr
     l.myCharts?.remove()
     l.myCharts = chartsSig ? chartOverlay(userCharts, settings.myChartsOpacity).addTo(m) : undefined
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chartsSig, settings.myChartsOpacity])
+  }, [chartsSig])
+  // 濃さは、作り直さずに変える
+  useEffect(() => {
+    layers.current.myCharts?.setOpacity(settings.myChartsOpacity)
+  }, [settings.myChartsOpacity])
 
   // 自船の位置
   useEffect(() => {
@@ -239,15 +253,18 @@ export function MapView({ settings, fix, follow, onUserMove, livePoints, shownTr
     if (!m || !fix) return
     const l = layers.current
     const ll: L.LatLngExpression = [fix.lat, fix.lon]
+    const course = roundCourse(fix.course)
     if (!l.ship) {
       l.accuracy = L.circle(ll, { radius: fix.accuracy, className: 'accuracy-circle', interactive: false }).addTo(m)
-      l.ship = L.marker(ll, { icon: shipIcon(shipCourse(fix.course, rotation)), zIndexOffset: 1000, interactive: false }).addTo(m)
+      l.ship = L.marker(ll, { icon: shipIcon(course), zIndexOffset: 1000, interactive: false }).addTo(m)
     } else {
-      l.ship.setLatLng(ll).setIcon(shipIcon(shipCourse(fix.course, rotation)))
+      l.ship.setLatLng(ll)
+      if (l.shipCourse !== course) l.ship.setIcon(shipIcon(course))
       l.accuracy?.setLatLng(ll).setRadius(fix.accuracy)
     }
+    l.shipCourse = course
     if (follow) m.panTo(ll, { animate: true })
-  }, [fix, follow, rotation])
+  }, [fix, follow])
 
   // 地図を回す（1° 未満の変化は無視して、描き直しを減らす）
   useEffect(() => {
@@ -255,7 +272,9 @@ export function MapView({ settings, fix, follow, onUserMove, livePoints, shownTr
     if (!m?.setBearing) return
     const cur = m.getBearing()
     const diff = Math.abs(((rotation - cur + 540) % 360) - 180)
-    if (diff >= 1) m.setBearing(rotation)
+    if (diff < 1) return
+    m.setBearing(rotation)
+    el.current?.style.setProperty('--map-rot', `${rotation}deg`)
   }, [rotation])
 
   // 記録中の航跡: 1分おきの点と、それを結ぶ線（アプリを閉じていて記録がない区間は点線）
@@ -340,7 +359,7 @@ export function MapView({ settings, fix, follow, onUserMove, livePoints, shownTr
     const keep = new Set<number>()
     for (const v of vessels) {
       keep.add(v.id)
-      const course = shipCourse(v.heading, rotation)
+      const course = roundCourse(v.heading)
       const sig = `${v.kind}|${v.moving}|${v.warn}|${course}`
       const html = `<b>${escapeHtml(v.name)}</b>${v.detail.map((d) => `<br>${escapeHtml(d)}`).join('')}`
       const cur = shown.get(v.id)
@@ -361,7 +380,7 @@ export function MapView({ settings, fix, follow, onUserMove, livePoints, shownTr
       cur.marker.remove()
       shown.delete(id)
     }
-  }, [vessels, rotation])
+  }, [vessels])
 
   // 出航地
   useEffect(() => {

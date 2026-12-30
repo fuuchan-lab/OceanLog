@@ -160,13 +160,19 @@ function requestToken(interactive: boolean, promptOverride: string | null): Prom
   return waiter.promise
 }
 
+/** 同時に何本も失敗した時に、ログイン画面をいくつも開かないよう、取り直しは1回にまとめる */
+let renewing: Promise<string> | null = null
+
 async function driveFetch(url: string, init: RequestInit = {}, allowRetry = true): Promise<Response> {
   const res = await fetch(url, {
     ...init,
     headers: { ...(init.headers ?? {}), Authorization: `Bearer ${accessToken}` },
   })
   if (res.status === 401 && allowRetry) {
-    await getAccessToken(false)
+    renewing ??= getAccessToken(false).finally(() => {
+      renewing = null
+    })
+    await renewing
     return driveFetch(url, init, false)
   }
   if (!res.ok) throw new Error(`drive-request-failed-${res.status}${await errorReason(res)}`)

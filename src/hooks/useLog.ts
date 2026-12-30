@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { addPoint, getAllMarks, getAllTracks, getPoints, getTrack, putMark, putTrack, type StoredMark, type StoredTrack } from '../db.ts'
+import { addPoint, getAllMarks, getAllTracks, getPoints, getTrack, putMark, putTrack, updateTrack, type StoredMark, type StoredTrack } from '../db.ts'
 import { getDeviceId, newId } from '../device.ts'
 import { distance, type LatLon } from '../geo.ts'
-import { checkReturn, shouldRecord } from '../voyage.ts'
+import { checkReturn, DEPART_M, shouldRecord } from '../voyage.ts'
 import type { Mark, MarkKind, TrackPoint } from '../types.ts'
 import type { Fix } from './useGeolocation.ts'
 
@@ -100,8 +100,10 @@ export function useLog(fix: Fix | null, onChange: () => void, onAutoReturn: () =
       if (!track || track.endedAt !== null) return
       const { maxFromStart, returned } = checkReturn({ start: track.start ?? null, maxFromStart: track.maxFromStart ?? 0 }, fix)
       const record = shouldRecord(prev, fix)
-      if (!record && maxFromStart === (track.maxFromStart ?? 0) && !returned) return
-      let next = { ...track, maxFromStart }
+      // 離れた距離は「出港した」と分かった時に1回だけ残せばよい（位置が届くたびに保存しない）
+      const departed = maxFromStart >= DEPART_M && (track.maxFromStart ?? 0) < DEPART_M
+      if (!record && !departed && !returned) return
+      let add = { distance: 0, speed: 0, points: 0 }
       if (record) {
         const step = prev ? distance(prev, fix) : 0
         // 止まっている間（誤差の範囲の揺れ）は距離に数えない
@@ -110,9 +112,21 @@ export function useLog(fix: Fix | null, onChange: () => void, onAutoReturn: () =
         lastPoint.current = point
         setLivePoints((ps) => [...ps, point])
         await addPoint(point)
-        next = { ...next, distance: next.distance + counted, maxSpeed: Math.max(next.maxSpeed, fix.speed ?? 0), pointCount: next.pointCount + 1 }
+        add = { distance: counted, speed: fix.speed ?? 0, points: 1 }
       }
-      await putTrack(next)
+      // 保存している間に「帰港」や名前の変更があっても、それを消さないように、今の内容に足す
+      const next = await updateTrack(id, (cur) =>
+        cur.endedAt !== null || cur.deleted
+          ? cur
+          : {
+              ...cur,
+              maxFromStart: Math.max(cur.maxFromStart ?? 0, maxFromStart),
+              distance: cur.distance + add.distance,
+              maxSpeed: Math.max(cur.maxSpeed, add.speed),
+              pointCount: cur.pointCount + add.points,
+            },
+      )
+      if (!next || next.endedAt !== null || next.deleted) return
       setTracks((ts) => ts.map((t) => (t.id === next.id ? next : t)))
       if (returned) {
         await stopRef.current(true)
@@ -150,8 +164,8 @@ export function useLog(fix: Fix | null, onChange: () => void, onAutoReturn: () =
 
   const stopTrack = useCallback(async (auto = false) => {
     if (!activeId) return
-    const track = await getTrack(activeId)
-    if (track) await putTrack({ ...track, endedAt: Date.now(), updatedAt: Date.now(), autoReturned: auto, synced: false })
+    const now = Date.now()
+    await updateTrack(activeId, (t) => (t.endedAt === null ? { ...t, endedAt: now, updatedAt: now, autoReturned: auto, synced: false } : t))
     saveActiveId(null)
     setActiveId(null)
     setLivePoints([])
@@ -165,9 +179,7 @@ export function useLog(fix: Fix | null, onChange: () => void, onAutoReturn: () =
 
   const renameTrack = useCallback(
     async (id: string, name: string) => {
-      const track = await getTrack(id)
-      if (!track) return
-      await putTrack({ ...track, name, updatedAt: Date.now(), synced: false })
+      await updateTrack(id, (t) => ({ ...t, name, updatedAt: Date.now(), synced: false }))
       await reload()
       onChangeRef.current()
     },
@@ -176,15 +188,13 @@ export function useLog(fix: Fix | null, onChange: () => void, onAutoReturn: () =
 
   const deleteTrack = useCallback(
     async (id: string) => {
-      const track = await getTrack(id)
-      if (!track) return
       if (id === activeId) {
         saveActiveId(null)
         setActiveId(null)
         setLivePoints([])
       }
       // ドライブからも消すため、印を付けて残す（同期で消える）
-      await putTrack({ ...track, deleted: true, updatedAt: Date.now(), synced: false })
+      await updateTrack(id, (t) => ({ ...t, deleted: true, updatedAt: Date.now(), synced: false }))
       await reload()
       onChangeRef.current()
     },

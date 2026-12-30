@@ -8,9 +8,9 @@
  * - 設定（単位・地図・海しるのキー・言語・配色）: prefs.json。まとまりごとに新しく変更したほうを残す。
  * どれも ID で突き合わせるので、何度送り直しても二重にならない。
  */
-import { deletePhoto, getAllPhotoInfo, markPhotoSynced, putPhoto, getPhoto, getAllMarks, getAllTracks, getPoints, markMarksSynced, putMark, putTrack, putTrackWithPoints, removeTrack } from './db.ts'
+import { deletePhoto, getAllPhotoInfo, markPhotoSynced, putPhoto, getPhoto, getAllMarks, getAllTracks, getPoints, markMarksSynced, putMark, putTrackWithPoints, removeTrack, updateTrack } from './db.ts'
 import { getDeviceId } from './device.ts'
-import { deleteFile, downloadBlob, downloadText, listFolderFiles, uploadFile } from './drive.ts'
+import { deleteFile, downloadBlob, downloadText, listFolderFiles, uploadFile, type DriveFile } from './drive.ts'
 import { MARKS_FILE, TRACK_FILE, marksFileName, marksForDevice, mergeMarks, trackFileName } from './syncMerge.ts'
 import { loadSyncedProfileAt, parseProfile, referencedPhotoIds, saveSyncedProfileAt, type Profile } from './profile.ts'
 import { mergePrefs, parsePrefsFile, type Prefs, type PrefStamps, type PrefValues } from './prefs.ts'
@@ -44,17 +44,43 @@ const stripSynced = <T extends { synced?: boolean }>(x: T): Omit<T, 'synced'> =>
   return rest
 }
 
+/** 前に読み書きした JSON。ドライブの更新日時が同じなら、ダウンロードし直さない（5分ごとの同期の通信を減らす） */
+const jsonCache = new Map<string, { modifiedTime: string; value: unknown }>()
+
+async function readJson(file: DriveFile): Promise<unknown> {
+  const hit = jsonCache.get(file.id)
+  if (hit?.modifiedTime === file.modifiedTime) return hit.value
+  const value: unknown = JSON.parse(await downloadText(file.id))
+  jsonCache.set(file.id, { modifiedTime: file.modifiedTime, value })
+  return value
+}
+
+const jsonBlob = (value: unknown) => new Blob([JSON.stringify(value)], { type: 'application/json' })
+
+async function writeJson(id: string | undefined, name: string, value: unknown, parentId: string) {
+  const res = await uploadFile({ id, name, mimeType: 'application/json', blob: jsonBlob(value), parentId })
+  jsonCache.set(res.id, { modifiedTime: res.modifiedTime, value })
+}
+
 export async function syncAll(folderId: string, profile: ProfileAccess, prefs: PrefsAccess): Promise<SyncResult> {
   const deviceId = getDeviceId()
   const files = await listFolderFiles(folderId)
   let changed = false
+  // 設定・船の情報・地点は、まとめて同時に読み始める（失敗は、それぞれを使う所で扱う）
+  const reads = new Map<string, Promise<unknown>>()
+  for (const f of files) {
+    if (f.name !== PREFS_FILE && f.name !== PROFILE_FILE && !MARKS_FILE.test(f.name)) continue
+    const read = readJson(f)
+    read.catch(() => {})
+    reads.set(f.id, read)
+  }
 
   // --- 設定（単位・地図・海しるのキー・言語・配色）。まとまりごとに新しいほうを残す ---
   const prefsFile = files.find((f) => f.name === PREFS_FILE)
   let remotePrefs: ReturnType<typeof parsePrefsFile> | null = null
   if (prefsFile) {
     try {
-      remotePrefs = parsePrefsFile(JSON.parse(await downloadText(prefsFile.id)))
+      remotePrefs = parsePrefsFile(await reads.get(prefsFile.id))
     } catch (e) {
       console.error('[sync-prefs-read]', e)
     }
@@ -64,13 +90,7 @@ export async function syncAll(folderId: string, profile: ProfileAccess, prefs: P
     const merge = mergePrefs(prefs.get(), remotePrefs)
     if (Object.keys(merge.apply).length > 0) prefs.apply(merge.apply, merge.stamps)
     if (merge.upload) {
-      await uploadFile({
-        id: prefsFile?.id,
-        name: PREFS_FILE,
-        mimeType: 'application/json',
-        blob: new Blob([JSON.stringify(merge.upload)], { type: 'application/json' }),
-        parentId: folderId,
-      })
+      await writeJson(prefsFile?.id, PREFS_FILE, merge.upload, folderId)
     }
   }
 
@@ -79,7 +99,7 @@ export async function syncAll(folderId: string, profile: ProfileAccess, prefs: P
   let remoteProfile: Profile | null = null
   if (profileFile) {
     try {
-      remoteProfile = parseProfile(JSON.parse(await downloadText(profileFile.id)))
+      remoteProfile = parseProfile(await reads.get(profileFile.id))
     } catch (e) {
       console.error('[sync-profile-read]', e)
     }
@@ -90,19 +110,15 @@ export async function syncAll(folderId: string, profile: ProfileAccess, prefs: P
     current = remoteProfile
     profile.apply(remoteProfile)
     saveSyncedProfileAt(remoteProfile.updatedAt)
-  } else if (localProfile.updatedAt > 0 && (localProfile.updatedAt !== loadSyncedProfileAt() || !profileFile)) {
-    await uploadFile({
-      id: profileFile?.id,
-      name: PROFILE_FILE,
-      mimeType: 'application/json',
-      blob: new Blob([JSON.stringify(localProfile)], { type: 'application/json' }),
-      parentId: folderId,
-    })
+  } else if (localProfile.updatedAt > 0 && (!profileFile || (remoteProfile && localProfile.updatedAt !== loadSyncedProfileAt()))) {
+    // ドライブの内容を読めなかった時は、新しいかどうか分からないので上書きしない
+    await writeJson(profileFile?.id, PROFILE_FILE, localProfile, folderId)
     saveSyncedProfileAt(localProfile.updatedAt)
   }
 
   // --- 写真（書類・船）。profile.json が指している写真だけを持つ ---
-  const wanted = new Set(referencedPhotoIds(current))
+  // 送っている間に増えた写真も残すよう、今の内容も合わせる
+  const wanted = new Set([...referencedPhotoIds(current), ...referencedPhotoIds(profile.get())])
   const remotePhotos = new Map<string, string>()
   for (const f of files) {
     const m = PHOTO_FILE.exec(f.name)
@@ -111,8 +127,9 @@ export async function syncAll(folderId: string, profile: ProfileAccess, prefs: P
   const localPhotos = await getAllPhotoInfo()
   for (const p of localPhotos) {
     if (!wanted.has(p.id)) {
-      // 削除した写真（他の端末で消した場合も、profile.json から外れる）
-      await deletePhoto(p.id)
+      // 削除した写真（他の端末で消した場合も、profile.json から外れる）。
+      // アプリを開いてから撮って、まだ送っていない写真は、海図の位置合わせの途中など、これから保存するものかもしれないので消さない
+      if (p.synced || !p.fresh) await deletePhoto(p.id)
       continue
     }
     if (!p.synced) {
@@ -135,7 +152,8 @@ export async function syncAll(folderId: string, profile: ProfileAccess, prefs: P
     }
   }
   // どこからも使われていないドライブの写真は消す（profile.json を最新にした後なので、他の端末の写真を消すことはない）
-  if (current.updatedAt === loadSyncedProfileAt()) {
+  // ドライブの profile.json を読めなかった時は、他の端末が足した写真かもしれないので消さない
+  if ((remoteProfile || !profileFile) && current.updatedAt === loadSyncedProfileAt()) {
     for (const [id, fileId] of remotePhotos) if (!wanted.has(id)) await deleteFile(fileId)
   }
 
@@ -147,7 +165,7 @@ export async function syncAll(folderId: string, profile: ProfileAccess, prefs: P
     if (!m) continue
     if (m[1] === deviceId) ownFileId = f.id
     try {
-      const data = JSON.parse(await downloadText(f.id)) as MarksFile
+      const data = (await reads.get(f.id)) as MarksFile
       if (Array.isArray(data.marks)) remoteMarks.push(...data.marks)
     } catch (e) {
       console.error('[sync-marks-read]', f.name, e)
@@ -160,13 +178,7 @@ export async function syncAll(folderId: string, profile: ProfileAccess, prefs: P
   const unsynced = localMarks.filter((m) => !m.synced)
   if (unsynced.length > 0 || (!ownFileId && merged.some((m) => m.editedBy === deviceId))) {
     const body: MarksFile = { app: 'OceanLog', version: 1, deviceId, marks: marksForDevice(merged, deviceId) }
-    await uploadFile({
-      id: ownFileId,
-      name: marksFileName(deviceId),
-      mimeType: 'application/json',
-      blob: new Blob([JSON.stringify(body)], { type: 'application/json' }),
-      parentId: folderId,
-    })
+    await writeJson(ownFileId, marksFileName(deviceId), body, folderId)
     await markMarksSynced(unsynced.map((m) => ({ id: m.id, updatedAt: m.updatedAt })))
   }
 
@@ -202,12 +214,11 @@ export async function syncAll(folderId: string, profile: ProfileAccess, prefs: P
         id: remote?.id,
         name: trackFileName(track.id),
         mimeType: 'application/json',
-        blob: new Blob([JSON.stringify(body)], { type: 'application/json' }),
+        blob: jsonBlob(body),
         parentId: folderId,
       })
-      // 送っている間に名前を変えた場合は、次の同期でもう一度送る
-      const cur = localTracks.find((t) => t.id === track.id)
-      if (cur && cur.updatedAt === track.updatedAt) await putTrack({ ...track, synced: true, remoteModified: res.modifiedTime })
+      // 送っている間に名前を変えた・消した場合は、その変更を残し、次の同期でもう一度送る
+      await updateTrack(track.id, (cur) => (cur.updatedAt === track.updatedAt ? { ...cur, synced: true, remoteModified: res.modifiedTime } : cur))
       continue
     }
     if (!remote) {

@@ -20,6 +20,23 @@ function load(cell: string): Cached | null {
   }
 }
 
+/**
+ * 期限の切れた危険物の保存を消す。端末の保存の上限（約5MB）は設定や船の情報と共通なので、行った海域の分がたまり続けないように。
+ * 期限から30日は、電波がない時のために残す
+ */
+function pruneOld() {
+  try {
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith(KEY(''))) continue
+      const cached = load(k.slice(KEY('').length))
+      if (!cached || Date.now() - cached.at > 2 * MAX_AGE) localStorage.removeItem(k)
+    }
+  } catch {
+    // 消せなくても表示には影響しない
+  }
+}
+pruneOld()
+
 /** 取得に失敗したマスは、しばらく取り直さない（Overpass に負担をかけないため） */
 const failedAt = new Map<string, number>()
 const inFlight = new Set<string>()

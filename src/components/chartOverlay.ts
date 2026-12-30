@@ -12,6 +12,8 @@ interface Placed {
   /** 範囲の面積。狭い（詳しい）海図ほど上に描く */
   area: number
   image: ImageBitmap | null
+  /** 画像を読み込んでいる間の約束（同じ画像を何度も読まない） */
+  loading: Promise<void> | null
 }
 
 /** タイル1枚を、この数 × この数のマス（三角形2つずつ）に分けて、海図の画像を変形して貼る */
@@ -20,7 +22,8 @@ const MESH = 8
 /**
  * 自分で撮影・アップロードした海図を、地図の上の正しい位置に変形して重ねるレイヤー。
  * 地図のタイル1枚ごとに、細かい三角形に分けて、海図の画像をその形に合わせて描く（射影変換・曲がりの補正もそのまま反映）。
- * 何枚も重ねられ、重なる所は、範囲の狭い（詳しい）海図を上にする
+ * 何枚も重ねられ、重なる所は、範囲の狭い（詳しい）海図を上にする。
+ * 画像は1枚で数十MBのメモリーを使うので、見えている所の海図だけを読み込み、離れたら手放す
  */
 export function chartOverlay(charts: UserChart[], opacity: number): L.GridLayer {
   const placed: Placed[] = charts
@@ -28,46 +31,79 @@ export function chartOverlay(charts: UserChart[], opacity: number): L.GridLayer 
       const tr = fitChart(chart.points, chart)
       if (!tr) return []
       const corners = chartCorners(chart, tr)
-      return [{ chart, tr, corners, bounds: L.latLngBounds(corners.map((c) => [c.lat, c.lon])), area: polygonAreaKm2(corners), image: null }]
+      return [{ chart, tr, corners, bounds: L.latLngBounds(corners.map((c) => [c.lat, c.lon])), area: polygonAreaKm2(corners), image: null, loading: null }]
     })
     // 広い海図から先に描き、狭い（詳しい）海図を後から上に描く
     .sort((a, b) => b.area - a.area)
+
+  let removed = false
+  const load = (p: Placed): Promise<void> => {
+    if (p.image) return Promise.resolve()
+    return (p.loading ??= (async () => {
+      try {
+        const blob = await getPhoto(p.chart.id)
+        const image = blob && !removed ? await createImageBitmap(blob) : null
+        // 読み込んでいる間に地図から外されていたら、すぐに手放す
+        if (removed) image?.close()
+        else p.image = image
+      } catch (e) {
+        console.error('[chart]', e)
+      } finally {
+        p.loading = null
+      }
+    })())
+  }
 
   const Layer = L.GridLayer.extend({
     createTile(coords: L.Coords, done: L.DoneCallback) {
       const layer = this as L.GridLayer
       const size = layer.getTileSize()
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
       const canvas = document.createElement('canvas')
-      canvas.width = size.x * dpr
-      canvas.height = size.y * dpr
-      const ctx = canvas.getContext('2d')!
-      ctx.scale(dpr, dpr)
-      ctx.imageSmoothingQuality = 'high'
       const map = (this as unknown as { _map: L.Map })._map
       const origin = coords.scaleBy(size)
       const tileBounds = L.latLngBounds(map.unproject(origin, coords.z), map.unproject(origin.add(size), coords.z))
-      for (const p of placed) {
-        if (!p.image || !p.bounds.intersects(tileBounds)) continue
-        drawWarped(ctx, p, map, origin, coords.z, size)
+      const here = placed.filter((p) => p.bounds.intersects(tileBounds))
+      if (here.length === 0) {
+        // 海図のない所は、描く場所（メモリー）を使わない
+        canvas.width = canvas.height = 1
+        setTimeout(() => done(undefined, canvas), 0)
+        return canvas
       }
-      // 描き終わりを知らせる（同期で描いたので、次の処理で）
-      setTimeout(() => done(undefined, canvas), 0)
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      canvas.width = size.x * dpr
+      canvas.height = size.y * dpr
+      void Promise.all(here.map(load)).then(() => {
+        if (removed) return
+        const ctx = canvas.getContext('2d')!
+        ctx.scale(dpr, dpr)
+        ctx.imageSmoothingQuality = 'high'
+        for (const p of here) if (p.image) drawWarped(ctx, p, map, origin, coords.z, size)
+        done(undefined, canvas)
+      })
       return canvas
     },
   })
   const LayerCtor = Layer as unknown as new (options: L.GridLayerOptions) => L.GridLayer
   const layer = new LayerCtor({ opacity, zIndex: 3, maxZoom: 20, updateWhenZooming: false })
 
-  // 画像を読み込んだら描き直す
-  void Promise.all(
-    placed.map(async (p) => {
-      const blob = await getPhoto(p.chart.id)
-      if (blob) p.image = await createImageBitmap(blob)
-    }),
-  ).then(() => layer.redraw())
+  const release = (p: Placed) => {
+    p.image?.close()
+    p.image = null
+  }
+  let map: L.Map | null = null
+  const releaseFar = () => {
+    if (!map) return
+    const near = map.getBounds().pad(1)
+    for (const p of placed) if (p.image && !p.bounds.intersects(near)) release(p)
+  }
+  layer.on('add', () => {
+    map = (layer as unknown as { _map: L.Map })._map
+    map.on('moveend', releaseFar)
+  })
   layer.on('remove', () => {
-    for (const p of placed) p.image?.close()
+    removed = true
+    map?.off('moveend', releaseFar)
+    placed.forEach(release)
   })
   return layer
 }

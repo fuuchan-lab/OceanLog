@@ -291,8 +291,6 @@ select {
   appearance: auto;
 }
 
-/* 一覧の右側（並べ替え・編集・削除）。狭い画面でも押しやすい大きさを保つ */
-
 /* ヘッダー（アプリ名・設定・Googleログイン） */
 .topbar {
   min-width: 0;
@@ -452,8 +450,6 @@ button.danger-btn {
   }
 }
 
-/* 付箋メモ */
-
 /* 設定画面から戻るボタン */
 .back-button {
   min-height: 44px;
@@ -484,8 +480,6 @@ button.danger-btn {
   background: var(--bg);
   color: var(--text);
 }
-
-/* 記録の詳細ポップアップの写真 */
 
 /* 歯車アイコンの立体感（影）と、押した時の回転 */
 .gear {
@@ -525,8 +519,6 @@ button.danger-btn {
   margin-left: auto;
 }
 
-/* 色の選択。4つ×2段の小さめの丸 */
-
 /* 情報のお知らせ（オフラインなど） */
 .banner-info {
   background: var(--info-bg);
@@ -545,39 +537,39 @@ button.danger-btn {
   flex-shrink: 0;
 }
 
-/* 読み取りカードの見出しは、他のカードより大きく */
-
-/* 名前の入力欄 */
-
 /* ---- リードログで追加 ---- */
 
-/* オンラインで Google につながっている間: 縁を緑にして、1秒周期でふわっと光らせる */
+/* オンラインで Google につながっている間: 縁を緑にして、1秒周期でふわっと光らせる。
+   影そのものを動かすと毎回描き直しになるので、光った状態を1枚重ねて、濃さだけを変える（GPU だけで済む） */
 .google-button.google-button-live {
+  position: relative;
   border-color: #22c55e;
+}
+.google-button.google-button-live::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 10px 3px rgba(34, 197, 94, 0.75);
+  pointer-events: none;
   animation: live-glow 1s ease-in-out infinite;
 }
 
 @keyframes live-glow {
   0%,
   100% {
-    box-shadow:
-      0 6px 16px rgba(0, 0, 0, 0.12),
-      0 0 0 0 rgba(34, 197, 94, 0.15);
+    opacity: 0;
   }
   50% {
-    box-shadow:
-      0 6px 16px rgba(0, 0, 0, 0.12),
-      0 0 10px 3px rgba(34, 197, 94, 0.75);
+    opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   /* 動きを減らす設定の端末では、点滅させず緑の縁だけにする */
-  .google-button.google-button-live {
+  .google-button.google-button-live::after {
     animation: none;
-    box-shadow:
-      0 6px 16px rgba(0, 0, 0, 0.12),
-      0 0 0 2px rgba(34, 197, 94, 0.5);
+    box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.5);
   }
 }
 
@@ -783,8 +775,6 @@ input[type='datetime-local'] {
   text-overflow: ellipsis;
 }
 
-/* 「再撮影」ボタン（写真のすぐ下） */
-
 /* ---- 展示会の設定 ---- */
 .seg-tabs {
   display: flex;
@@ -813,14 +803,6 @@ input[type='datetime-local'] {
 .seg-tabs button:disabled {
   opacity: 0.45;
 }
-
-/* 「選択した展示会を開く」で開く対象として選んでいる行（青・太い線） */
-
-/* 開催日（1行＋カレンダー） */
-
-/* 開場時間（1行の時刻バー） */
-
-/* 展示会ロゴ */
 
 /* 撮影後の範囲合わせ: 見出しと説明はつめ、写真の下に「再撮影」「この範囲で読み取る」を横並び */
 .scan-head p {
@@ -868,8 +850,6 @@ input[type='datetime-local'] {
   justify-content: center;
 }
 
-/* 「変更を保存しますか？」 */
-
 /* パソコンのカメラ */
 .camera-card.modal-card {
   max-width: 760px;
@@ -910,12 +890,6 @@ input[type='datetime-local'] {
   color: #fff;
   line-height: 1.5;
 }
-
-/* 一覧の下の、まとめての操作 */
-
-/* 担当者の入力欄: 入力と、登録者一覧から選ぶ ▼ を横に並べる */
-
-/* 登録者管理: この端末の登録者の印と、初回の登録者の選択 */
 
 /* 画面の下の広告（adsense.ts に AdSense の ID を入れた時だけ表示される。届かない間は高さ0） */
 .ad-banner {
@@ -1585,7 +1559,6 @@ select.compact {
 .ship-icon svg {
   width: 34px;
   height: 34px;
-  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
 }
 
 .ship-body {
@@ -1597,7 +1570,7 @@ select.compact {
 .mark-icon span {
   font-size: 24px;
   line-height: 1;
-  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.5));
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
 }
 
 .accuracy-circle {
@@ -1906,8 +1879,6 @@ progress {
   font-size: 9px;
 }
 
-/* 推移グラフの数値（2時間ごと）。線と重なっても読めるよう、背景色の縁取りを付ける */
-
 /* タイトルの左のアプリアイコン。文字と同じくらいの大きさ */
 .brand {
   display: flex;
@@ -1960,14 +1931,6 @@ progress {
   align-self: flex-start;
 }
 
-/* 薬の色の選択。4つ×2段の小さめの丸 */
-
-/* 薬の名前の下の行: 左に服薬間隔、右に色の選択。狭い画面では色が下に回り込む */
-
-/* データのエクスポート: ドライブに保存・端末にダウンロードのボタンを並べる */
-
-/* 記録する日時（「記録する」ボタンの上）。透明な日時入力を上に重ね、タップで日時の選択画面を開く */
-
 /* 気圧が上がりつつある時のお知らせ */
 .banner-info {
   background: var(--info-bg);
@@ -1985,24 +1948,6 @@ progress {
 .modal-card > * {
   flex-shrink: 0;
 }
-
-/* 記録するカード（今の頭痛・服薬）の見出しは、他のカードより大きく */
-
-/* 気圧カードの下段: 左に「最後に薬を飲んでから」、右に気圧の変化のお知らせと「アドバイス」ボタン */
-
-/* 気圧の変化のお知らせは大きめに、「アドバイス」ボタンは小さめに */
-
-/* 幅がとても狭いスマホでは、左右に並べず上下に並べる */
-
-/* 薬名などは、途中で折り返さず、1語のまま次の行へ送る */
-
-/* 服薬の記録がない時のメッセージ */
-
-/* 服薬間隔の入力（数字と単位を1行に） */
-
-/* 薬の名前の左のカプセルアイコン（選んだ色がすぐ反映される） */
-
-/* 「最後に服薬してから」: 薬名と錠数は白の太字、次の服薬までの時間は控えめに */
 
 /* 気圧の推移グラフの「今」の丸は、ゆっくり点滅させて、いまの位置が分かるようにする */
 @keyframes spark-blink {
@@ -2437,7 +2382,6 @@ button.link {
   stroke: #000;
   stroke-width: 2.6;
   stroke-linecap: round;
-  filter: drop-shadow(0 0 1.2px #fff) drop-shadow(0 0 1.2px #fff);
 }
 
 .hazard-icon .hz-danger {
@@ -2455,6 +2399,17 @@ button.link {
   stroke: none;
   font-size: 10px;
   font-weight: 800;
+}
+
+/* 白い縁取り（同じ形の太い白線） */
+.hazard-icon .hz-halo * {
+  stroke: #fff;
+  stroke-width: 5.5;
+  stroke-dasharray: none;
+}
+.hazard-icon .hz-halo .hz-dot,
+.hazard-icon .hz-halo text {
+  stroke-width: 3;
 }
 
 /* 自分で記録した岩は青 */
@@ -2726,10 +2681,6 @@ button.link {
   font-weight: 700;
 }
 
-/* 風の予報: 数値の前に「平均」「瞬間」の小さな見出し */
-
-/* 1枚のカードの中の小見出し（風と波など） */
-
 /* 風・波の予報の表: 2時間前は薄く、今は太い枠 */
 .hour.hour-past,
 .bar-col.hour-past {
@@ -2882,22 +2833,30 @@ button.sync-now.is-failed {
     opacity: 0.45;
   }
 }
+/* 今の欄: 数字は読めるまま、緑の枠だけがゆっくり点滅する（枠を1枚重ねて、濃さだけを変える） */
+.hour.hour-now {
+  position: relative;
+  border-color: color-mix(in srgb, var(--now) 35%, var(--card));
+  border-width: 3px;
+}
+.hour.hour-now::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 3px solid var(--now);
+  border-radius: inherit;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--now) 55%, transparent);
+  pointer-events: none;
+  animation: now-glow 2.4s ease-in-out infinite;
+}
 @keyframes now-glow {
   0%,
   100% {
-    border-color: var(--now);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--now) 55%, transparent);
+    opacity: 1;
   }
   50% {
-    border-color: color-mix(in srgb, var(--now) 35%, var(--card));
-    box-shadow: 0 0 0 0 transparent;
+    opacity: 0;
   }
-}
-/* 今の欄: 数字は読めるまま、緑の枠だけがゆっくり点滅する */
-.hour.hour-now {
-  border-color: var(--now);
-  border-width: 3px;
-  animation: now-glow 2.4s ease-in-out infinite;
 }
 .hour.hour-now > span:first-child {
   color: var(--now);
@@ -2925,7 +2884,8 @@ button.sync-now.is-failed {
 }
 /* 動きを減らす設定の端末では点滅しない */
 @media (prefers-reduced-motion: reduce) {
-  .hour.hour-now,
+  .rec-dot-inline,
+  .hour.hour-now::after,
   .bar-col.hour-now .bar,
   .tide-chart .now-line,
   .tide-chart .spark-dot-now {
@@ -3105,61 +3065,6 @@ button.compass-on {
   overflow: visible;
   pointer-events: none;
 }
-/* 航行の画面: 地図の枠いっぱいに海図 */
-.user-chart {
-  position: absolute;
-  inset: 0;
-}
-.user-chart-msg {
-  padding: 24px 16px;
-  text-align: center;
-}
-.uchart-track {
-  fill: none;
-  stroke: #e11d48;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-.uchart-shown {
-  stroke: #7c3aed;
-}
-.uchart-mark {
-  fill: #ffd400;
-  stroke: #000;
-}
-.uchart-accuracy {
-  fill: rgb(37 99 235 / 0.12);
-  stroke: rgb(37 99 235 / 0.6);
-}
-.uchart-boat {
-  fill: #e11d48;
-  stroke: #fff;
-  stroke-width: 2.5;
-}
-.uchart-zoom {
-  position: absolute;
-  left: 8px;
-  top: 8px;
-  z-index: 500;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.uchart-outside {
-  position: absolute;
-  left: 50%;
-  bottom: 12px;
-  transform: translateX(-50%);
-  z-index: 500;
-  margin: 0;
-  padding: 6px 12px;
-  border-radius: 10px;
-  background: var(--caution-bg);
-  color: var(--caution-text);
-  font-weight: 700;
-  font-size: 0.85rem;
-  white-space: nowrap;
-}
 /* 位置合わせの画面 */
 .modal-card.modal-full {
   max-width: 720px;
@@ -3258,7 +3163,6 @@ button.compass-on {
   width: 26px;
   height: 26px;
   overflow: visible;
-  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.45));
 }
 
 .vessel-body {

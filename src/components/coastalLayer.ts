@@ -45,7 +45,10 @@ async function draw(canvas: HTMLCanvasElement, t: TileXYZ) {
   }
   if (water === 'all') return
   ctx.globalCompositeOperation = 'destination-in'
-  ctx.drawImage(waterCanvas(water, canvas.width), 0, 0)
+  const mask = waterCanvas(water, canvas.width)
+  ctx.drawImage(mask, 0, 0)
+  // iPhone は canvas のメモリーの上限が小さいので、使い終わったらすぐに空にする
+  mask.width = mask.height = 0
 }
 
 /** 水面を塗った画像（切り抜きの型） */

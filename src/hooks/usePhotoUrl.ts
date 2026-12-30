@@ -13,7 +13,11 @@ export function usePhotoUrl(id: string | null, version = 0): string | null {
     let objectUrl: string | null = null
     let cancelled = false
     void getPhoto(id).then((blob) => {
-      if (cancelled || !blob) return
+      if (cancelled) return
+      if (!blob) {
+        setUrl(null)
+        return
+      }
       objectUrl = URL.createObjectURL(blob)
       setUrl(objectUrl)
     })

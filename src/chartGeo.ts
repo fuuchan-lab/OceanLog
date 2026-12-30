@@ -401,11 +401,6 @@ function groundDistance(a: LatLon, b: LatLon): number {
   return Math.hypot(x, y) * R
 }
 
-/** 画像の範囲に入っているか（少しはみ出しても、端まで見えるように余裕を持たせる） */
-export function insideChart(c: { width: number; height: number }, p: { x: number; y: number }, margin = 0): boolean {
-  return p.x >= -margin && p.y >= -margin && p.x <= c.width + margin && p.y <= c.height + margin
-}
-
 export function parseUserCharts(value: unknown): UserChart[] {
   if (!Array.isArray(value)) return []
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
