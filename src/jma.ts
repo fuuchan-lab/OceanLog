@@ -3,27 +3,28 @@
  * 1. 位置 → 市区町村コード: 国土地理院の逆ジオコーダー（海の上では見つからない）
  * 2. 市区町村コード → 気象庁の地域（class20）と、その府県予報区（office）: 気象庁の area.json
  * 3. 府県予報区の注意報・警報の JSON から、その市区町村の分を取り出す
+ * 2026年5月28日に体系が変わり（レベル4の危険警報の新設・土砂災害の独立・洪水の廃止）、それより前の data/warning/ は更新が止まった。
+ * 今は data/r8/ を使う。コードの表は、気象庁のページ（bosai/warning）のプログラムと同じ
  */
 import type { LatLon } from './geo.ts'
 
 /** 注意報・警報の種類のコード → 名前（日本語）と強さ */
 const NAMES: Record<string, { ja: string; en: string; level: 'advisory' | 'warning' | 'emergency' }> = {
   '02': { ja: '暴風雪警報', en: 'Snowstorm warning', level: 'warning' },
-  '03': { ja: '大雨警報', en: 'Heavy rain warning', level: 'warning' },
-  '04': { ja: '洪水警報', en: 'Flood warning', level: 'warning' },
+  '03': { ja: 'レベル3大雨警報', en: 'Level 3 heavy rain warning', level: 'warning' },
   '05': { ja: '暴風警報', en: 'Storm warning', level: 'warning' },
   '06': { ja: '大雪警報', en: 'Heavy snow warning', level: 'warning' },
   '07': { ja: '波浪警報', en: 'High wave warning', level: 'warning' },
-  '08': { ja: '高潮警報', en: 'Storm surge warning', level: 'warning' },
-  '10': { ja: '大雨注意報', en: 'Heavy rain advisory', level: 'advisory' },
+  '08': { ja: 'レベル3高潮警報', en: 'Level 3 storm surge warning', level: 'warning' },
+  '09': { ja: 'レベル3土砂災害警報', en: 'Level 3 landslide warning', level: 'warning' },
+  '10': { ja: 'レベル2大雨注意報', en: 'Level 2 heavy rain advisory', level: 'advisory' },
   '12': { ja: '大雪注意報', en: 'Heavy snow advisory', level: 'advisory' },
   '13': { ja: '風雪注意報', en: 'Wind and snow advisory', level: 'advisory' },
   '14': { ja: '雷注意報', en: 'Thunderstorm advisory', level: 'advisory' },
   '15': { ja: '強風注意報', en: 'Strong wind advisory', level: 'advisory' },
   '16': { ja: '波浪注意報', en: 'High wave advisory', level: 'advisory' },
   '17': { ja: '融雪注意報', en: 'Snowmelt advisory', level: 'advisory' },
-  '18': { ja: '洪水注意報', en: 'Flood advisory', level: 'advisory' },
-  '19': { ja: '高潮注意報', en: 'Storm surge advisory', level: 'advisory' },
+  '19': { ja: 'レベル2高潮注意報', en: 'Level 2 storm surge advisory', level: 'advisory' },
   '20': { ja: '濃霧注意報', en: 'Dense fog advisory', level: 'advisory' },
   '21': { ja: '乾燥注意報', en: 'Dry air advisory', level: 'advisory' },
   '22': { ja: 'なだれ注意報', en: 'Avalanche advisory', level: 'advisory' },
@@ -31,16 +32,21 @@ const NAMES: Record<string, { ja: string; en: string; level: 'advisory' | 'warni
   '24': { ja: '霜注意報', en: 'Frost advisory', level: 'advisory' },
   '25': { ja: '着氷注意報', en: 'Icing advisory', level: 'advisory' },
   '26': { ja: '着雪注意報', en: 'Snow accretion advisory', level: 'advisory' },
+  '29': { ja: 'レベル2土砂災害注意報', en: 'Level 2 landslide advisory', level: 'advisory' },
   '32': { ja: '暴風雪特別警報', en: 'Snowstorm emergency warning', level: 'emergency' },
-  '33': { ja: '大雨特別警報', en: 'Heavy rain emergency warning', level: 'emergency' },
+  '33': { ja: 'レベル5大雨特別警報', en: 'Level 5 heavy rain emergency warning', level: 'emergency' },
   '35': { ja: '暴風特別警報', en: 'Storm emergency warning', level: 'emergency' },
   '36': { ja: '大雪特別警報', en: 'Heavy snow emergency warning', level: 'emergency' },
   '37': { ja: '波浪特別警報', en: 'High wave emergency warning', level: 'emergency' },
-  '38': { ja: '高潮特別警報', en: 'Storm surge emergency warning', level: 'emergency' },
+  '38': { ja: 'レベル5高潮特別警報', en: 'Level 5 storm surge emergency warning', level: 'emergency' },
+  '39': { ja: 'レベル5土砂災害特別警報', en: 'Level 5 landslide emergency warning', level: 'emergency' },
+  '43': { ja: 'レベル4大雨危険警報', en: 'Level 4 heavy rain urgent warning', level: 'emergency' },
+  '48': { ja: 'レベル4高潮危険警報', en: 'Level 4 storm surge urgent warning', level: 'emergency' },
+  '49': { ja: 'レベル4土砂災害危険警報', en: 'Level 4 landslide urgent warning', level: 'emergency' },
 }
 
 /** 船に関わりの大きい種類（波・風・高潮・霧・雷）。一覧で先に出す */
-const MARINE_CODES = new Set(['02', '05', '07', '08', '13', '14', '15', '16', '19', '20', '32', '35', '37', '38'])
+const MARINE_CODES = new Set(['02', '05', '07', '08', '13', '14', '15', '16', '19', '20', '32', '35', '37', '38', '48'])
 
 export interface JmaWarning {
   code: string
@@ -94,26 +100,35 @@ export function findArea(muniCd: string, table: AreaTable): JmaArea | null {
   return null
 }
 
-interface WarningJson {
+/** 種類（大雨・土砂災害・高潮・風・波・雪・その他）ごとの発表。府県予報区のファイルに並んで入っている */
+interface WarningReport {
   reportDatetime?: string
-  areaTypes?: { areas?: { code: string; warnings?: { code?: string; status?: string }[] }[] }[]
+  warning?: { class20Items?: { areaCode: string; kinds?: { code?: string; status?: string }[] }[] }
 }
 
-/** 府県予報区の注意報・警報の JSON から、その市区町村に出ているもの（解除・なしは除く） */
-export function warningsFor(json: WarningJson, class20: string, lang: 'ja' | 'en'): { list: JmaWarning[]; reportAt: string | null } {
-  const list: JmaWarning[] = []
-  for (const type of json.areaTypes ?? []) {
-    for (const area of type.areas ?? []) {
-      if (area.code !== class20) continue
-      for (const w of area.warnings ?? []) {
+/**
+ * 府県予報区の注意報・警報の JSON から、その市区町村に出ているもの（解除・なしは除く）。
+ * その市区町村がどこにも載っていなければ、形式が変わったとみなして例外にする（「何も出ていない」と取り違えないため）
+ */
+export function warningsFor(json: WarningReport[], class20: string, lang: 'ja' | 'en'): { list: JmaWarning[]; reportAt: string | null } {
+  const byCode = new Map<string, JmaWarning>()
+  let found = false
+  let reportAt: string | null = null
+  for (const report of Array.isArray(json) ? json : []) {
+    for (const area of report.warning?.class20Items ?? []) {
+      if (area.areaCode !== class20) continue
+      found = true
+      if (report.reportDatetime && (!reportAt || report.reportDatetime > reportAt)) reportAt = report.reportDatetime
+      for (const w of area.kinds ?? []) {
         if (!w.code || !w.status || w.status === '解除' || w.status.includes('なし')) continue
-        list.push(describeWarning(w.code, w.status, lang))
+        byCode.set(w.code, describeWarning(w.code, w.status, lang))
       }
     }
   }
+  if (!found) throw new Error('jma-warning-format')
   const rank = { emergency: 0, warning: 1, advisory: 2 }
-  list.sort((a, b) => rank[a.level] - rank[b.level] || Number(b.marine) - Number(a.marine))
-  return { list, reportAt: json.reportDatetime ?? null }
+  const list = [...byCode.values()].sort((a, b) => rank[a.level] - rank[b.level] || Number(b.marine) - Number(a.marine))
+  return { list, reportAt }
 }
 
 const AREA_URL = 'https://www.jma.go.jp/bosai/common/const/area.json'
@@ -152,8 +167,8 @@ function loadAreaTable(): Promise<AreaTable> {
   return areaTable
 }
 
-/** 位置の市区町村コード（地理院）。海の上など見つからなければ null */
-async function muniCode(p: LatLon): Promise<string | null> {
+/** 位置の市区町村コード（地理院）。海の上などで見つからなければ null */
+async function muniCodeAt(p: LatLon): Promise<string | null> {
   const res = await fetch(
     `https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?lat=${p.lat.toFixed(5)}&lon=${p.lon.toFixed(5)}`,
   )
@@ -161,6 +176,28 @@ async function muniCode(p: LatLon): Promise<string | null> {
   const data = (await res.json()) as { results?: { muniCd?: string } }
   const cd = data.results?.muniCd
   return cd && /^\d{4,5}$/.test(cd) ? cd.padStart(5, '0') : null
+}
+
+/** 海の上の位置（港の中の桟橋など）は、まわりのこの距離 (m) に陸を探す */
+const LAND_RINGS_M = [500, 1500, 4000]
+const nearestMuni = new Map<string, string | null>()
+
+/** 位置の市区町村コード。海の上なら、近くの陸の市区町村。沖で見つからなければ null */
+async function muniCode(p: LatLon): Promise<string | null> {
+  const key = `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`
+  const known = nearestMuni.get(key)
+  if (known !== undefined) return known
+  let found = await muniCodeAt(p)
+  for (const r of LAND_RINGS_M) {
+    if (found) break
+    const around = Array.from({ length: 8 }, (_, i) => {
+      const a = (i * Math.PI) / 4
+      return { lat: p.lat + (r * Math.cos(a)) / 111_320, lon: p.lon + (r * Math.sin(a)) / (111_320 * Math.cos((p.lat * Math.PI) / 180)) }
+    })
+    found = (await Promise.all(around.map(muniCodeAt))).find((c) => c !== null) ?? null
+  }
+  nearestMuni.set(key, found)
+  return found
 }
 
 /** 日本の周辺か（それ以外では気象庁の情報は使わない） */
@@ -180,9 +217,9 @@ export async function fetchWarnings(p: LatLon, lang: 'ja' | 'en'): Promise<AreaW
   if (!cd) return null
   const area = findArea(cd, await loadAreaTable())
   if (!area) return null
-  const res = await fetch(`https://www.jma.go.jp/bosai/warning/data/warning/${area.office}.json`)
+  const res = await fetch(`https://www.jma.go.jp/bosai/warning/data/r8/${area.office}.json`)
   if (!res.ok) throw new Error(`jma-warning-${res.status}`)
-  return { area, ...warningsFor((await res.json()) as WarningJson, area.class20, lang) }
+  return { area, ...warningsFor((await res.json()) as WarningReport[], area.class20, lang) }
 }
 
 /** 気象庁のページ（その地域の注意報・警報） */

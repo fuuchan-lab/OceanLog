@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { describeError } from '../errors.ts'
 import { distance, type LatLon } from '../geo.ts'
 import { fetchWarnings, type AreaWarnings } from '../jma.ts'
 
@@ -10,12 +11,18 @@ export interface WarningsState {
 }
 
 const REFRESH_MS = 10 * 60_000
-const CACHE_KEY = 'oceanlog-jma-warnings'
+// 番号は、保存した内容の意味が変わった時に増やす（1 は、更新の止まった古いデータから取ったもの）
+const CACHE_KEY = 'oceanlog-jma-warnings-2'
+const OLD_CACHE_KEY = 'oceanlog-jma-warnings'
+/** これより古い保存は出さない（時刻だけの表示では、前の日のものと区別できないため） */
+const CACHE_MAX_MS = 12 * 3_600_000
 
 function loadCache(): WarningsState {
   try {
+    localStorage.removeItem(OLD_CACHE_KEY)
     const raw = localStorage.getItem(CACHE_KEY)
-    if (raw) return { ...(JSON.parse(raw) as WarningsState), error: null }
+    const saved = raw ? (JSON.parse(raw) as WarningsState) : null
+    if (saved?.fetchedAt && Date.now() - saved.fetchedAt < CACHE_MAX_MS) return { ...saved, error: null }
   } catch {
     // 無視
   }
@@ -45,20 +52,26 @@ export function useJmaWarnings(points: (LatLon | null)[], lang: 'ja' | 'en'): Wa
     let cancelled = false
     const run = async () => {
       if (navigator.onLine === false) return
+      const results = await Promise.allSettled(unique.map((p) => fetchWarnings(p, lang)))
+      if (cancelled) return
+      const failed = results.find((r) => r.status === 'rejected')
+      if (failed) {
+        // 取れなかった時は「何も出ていない」にせず、前に取れたものを残して、取れなかったことを知らせる
+        console.error('[jma]', failed.reason)
+        setState((s) => ({ ...s, error: describeError(failed.reason) }))
+        return
+      }
+      const areas: AreaWarnings[] = []
+      for (const r of results) {
+        const v = r.status === 'fulfilled' ? r.value : null
+        if (v && !areas.some((a) => a.area.class20 === v.area.class20)) areas.push(v)
+      }
+      const next: WarningsState = { areas, fetchedAt: Date.now(), error: null }
+      setState(next)
       try {
-        const results = await Promise.all(unique.map((p) => fetchWarnings(p, lang).catch(() => null)))
-        const areas: AreaWarnings[] = []
-        for (const r of results) if (r && !areas.some((a) => a.area.class20 === r.area.class20)) areas.push(r)
-        const next: WarningsState = { areas, fetchedAt: Date.now(), error: null }
-        if (cancelled) return
-        setState(next)
-        try {
-          localStorage.setItem(CACHE_KEY, JSON.stringify(next))
-        } catch {
-          // 無視
-        }
-      } catch (e) {
-        if (!cancelled) setState((s) => ({ ...s, error: e instanceof Error ? e.message : String(e) }))
+        localStorage.setItem(CACHE_KEY, JSON.stringify(next))
+      } catch {
+        // 保存できなくても表示はできる
       }
     }
     void run()

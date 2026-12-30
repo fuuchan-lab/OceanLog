@@ -272,10 +272,11 @@ export function SafetyCard({ fix, conditions, profile, warnings, hazards, underw
         ))}
         {items.length === 0 && <li className="muted small">{t('safety.none')}</li>}
       </ul>
+      {warnings.error && <p className="error small">{t('safety.jmaError')}</p>}
       {warnings.fetchedAt && (
         <p className="muted small">
           {t('safety.jmaChecked', { time: fmtTime(warnings.fetchedAt, locale) })}
-          {warnings.areas.length > 0 && ` · ${warnings.areas.map((a) => a.area.name).join('・')}`}
+          {` · ${warnings.areas.length > 0 ? warnings.areas.map((a) => a.area.name).join('・') : t('safety.jmaNoArea')}`}
         </p>
       )}
       <p className="muted small">{t('safety.disclaimer')}</p>
