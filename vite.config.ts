@@ -6,10 +6,20 @@ import { VitePWA } from 'vite-plugin-pwa'
 // 今の水面の形（.pmtiles）は、大きなファイルの一部ずつを取得するので、ここでは扱わない（src/waterMask.ts が保存する）
 const TILE_HOSTS = /^https:\/\/(cyberjapandata\.gsi\.go\.jp(?!.*\.pmtiles)|tile\.openstreetmap\.org|tiles\.openseamap\.org|wms\.gebco\.net)\//
 
+// 版番号はビルドした日時（日本時間）。版番号・クレジットの表示と、新しい版への切り替えは public/appver.js
+const appVersion = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 16).replace(/-/g, '.').replace('T', '.').replace(':', '')
+const appver = {
+  name: 'appver',
+  transformIndexHtml: () => [
+    { tag: 'script', attrs: { src: './appver.js', 'data-version': appVersion, defer: true }, injectTo: 'head' as const },
+  ],
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   base: './',
   plugins: [
+    appver,
     react(),
     VitePWA({
       registerType: 'autoUpdate',

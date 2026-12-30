@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BottomDock, type Tab } from './components/BottomDock.tsx'
 import { ChartPage } from './components/ChartPage.tsx'
 import { checkedToday, checklistItems } from './equipment.ts'
@@ -201,6 +201,12 @@ export default function App() {
     window.scrollTo({ top: 0 })
   }
 
+  // 航跡の記録中は、新しい版への切り替えを待つ（public/appver.js）
+  const recordingTrack = log.activeTrack !== null
+  useEffect(() => {
+    ;(window as Window & { appBusy?: () => boolean }).appBusy = () => recordingTrack
+  }, [recordingTrack])
+
   return (
     <div className={`app${view === 'chart' ? ' app-chart' : ''}`}>
       <Header auth={auth} sync={sync} unsyncedCount={log.unsyncedCount} />
@@ -319,6 +325,7 @@ export default function App() {
       </Suspense>
 
       <BottomDock tab={view === 'log' || view === 'equip' ? 'chart' : view} onTab={go} recording={log.activeTrack !== null} alert={alert} tideAlert={tideWarn} docsAlert={renewals.length > 0} />
+      <div data-appver />
     </div>
   )
 }
