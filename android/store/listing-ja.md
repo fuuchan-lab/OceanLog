@@ -6,7 +6,7 @@ Play Console にそのまま貼り付けて使います。
 - アプリ名（30文字まで）: 海ログ OceanLog
 - パッケージ名: net.doitmyself.oceanlog
 - カテゴリ: 地図/ナビ
-- 連絡先メール: hirai.youandme@gmail.com
+- 連絡先メール: support@doitmyself.net
 - プライバシーポリシーのURL: https://oceanlog.doitmyself.net/privacy.html
 - ウェブサイト: https://oceanlog.doitmyself.net/
 
