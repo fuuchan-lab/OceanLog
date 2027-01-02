@@ -115,6 +115,27 @@ export interface DownloadProgress {
   failed: number
 }
 
+/** CORS で取得できなかった配信元（次からは、はじめから no-cors で取得する） */
+const noCorsHosts = new Set<string>()
+
+/**
+ * タイル1枚を取得する。できるだけ CORS で取る: no-cors の応答（中身の見えないもの）をキャッシュに入れると、ブラウザは
+ * 1枚を平均 7MB と数えるので、数千枚で保存の上限（写真・航跡の記録と共通）に達し、それ以上保存できなくなる。CORS に対応しない配信元だけ no-cors にする
+ */
+async function fetchTile(url: string, signal: AbortSignal): Promise<Response> {
+  const { host } = new URL(url)
+  if (!noCorsHosts.has(host)) {
+    try {
+      return await fetch(url, { mode: 'cors', credentials: 'omit', signal })
+    } catch (e) {
+      if (signal.aborted) throw e
+    }
+  }
+  const res = await fetch(url, { mode: 'no-cors', signal })
+  noCorsHosts.add(host)
+  return res
+}
+
 /**
  * タイルを取得して、Service Worker と同じキャッシュに入れる（オフラインの時、地図はそこから表示される）。
  * すでに保存してあるものは取り直さない。同時に取得する数を絞って、配信元に負担をかけないようにする
@@ -131,11 +152,20 @@ export async function downloadTiles(
     while (next < urls.length && !signal.aborted) {
       const url = urls[next++]
       try {
-        if (!(await cache.match(url))) {
-          // 地図の画像は <img> と同じ no-cors で取得する（表示の時と同じ形で保存される）
-          const res = await fetch(url, { mode: 'no-cors', signal })
-          if (res.type === 'opaque' || res.ok) await cache.put(url, res)
-          else progress.failed++
+        const saved = await cache.match(url)
+        // 前の版が no-cors で保存した分は、取り直して小さくする（取り直せなければ、元のものを戻す）
+        const heavy = saved?.type === 'opaque' && !noCorsHosts.has(new URL(url).host)
+        if (!saved || heavy) {
+          if (heavy) await cache.delete(url)
+          try {
+            const res = await fetchTile(url, signal)
+            // 404 はタイルのない所（沖など）。取り直さないよう、これも保存する
+            if (res.type === 'opaque' || res.ok || res.status === 404) await cache.put(url, res)
+            else throw new Error(`tile-${res.status}`)
+          } catch (e) {
+            if (!saved) throw e
+            await cache.put(url, saved)
+          }
         }
       } catch {
         if (!signal.aborted) progress.failed++

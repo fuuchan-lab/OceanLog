@@ -58,6 +58,18 @@ async function fetchTile(z: number, x: number, y: number): Promise<ArrayBuffer> 
   }
 }
 
+/** 保存しておく枚数の上限。超えたら、先に保存したものから消す */
+const MAX_SAVED = 3000
+let pruned = false
+
+/** たまりすぎた保存を減らす（アプリを開くごとに1回だけ） */
+async function prune(cache: Cache) {
+  if (pruned) return
+  pruned = true
+  const keys = await cache.keys()
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_SAVED))) await cache.delete(k)
+}
+
 async function loadTile(z: number, x: number, y: number): Promise<ArrayBuffer> {
   const cache = typeof caches === 'undefined' ? null : await caches.open(WATER_CACHE)
   const key = `${WATER_URL}?tile=${z}/${x}/${y}`
@@ -67,6 +79,7 @@ async function loadTile(z: number, x: number, y: number): Promise<ArrayBuffer> {
     const data = await fetchTile(z, x, y)
     // 保存できなくても（容量がないなど）、表示は続ける
     await cache?.put(key, new Response(data, { headers: { 'x-saved-at': String(Date.now()) } })).catch(() => {})
+    if (cache) void prune(cache).catch(() => {})
     return data
   } catch (e) {
     if (saved) return saved.arrayBuffer()

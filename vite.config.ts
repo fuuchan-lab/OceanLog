@@ -4,7 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // 地図・海図のタイル。見た範囲と、出港前に保存した範囲（src/tiles.ts の TILE_CACHE）を、電波がない時に表示する
 // 今の水面の形（.pmtiles）は、大きなファイルの一部ずつを取得するので、ここでは扱わない（src/waterMask.ts が保存する）
-const TILE_HOSTS = /^https:\/\/(cyberjapandata\.gsi\.go\.jp(?!.*\.pmtiles)|tile\.openstreetmap\.org|tiles\.openseamap\.org|wms\.gebco\.net)\//
+const GSI_TILES = /^https:\/\/cyberjapandata\.gsi\.go\.jp\/(?!.*\.pmtiles)/
+const TILE_HOSTS = /^https:\/\/(tile\.openstreetmap\.org|tiles\.openseamap\.org|wms\.gebco\.net)\//
 
 // 版番号はビルドした日時（日本時間）。版番号・クレジットの表示と、新しい版への切り替えは public/appver.js
 const appVersion = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 16).replace(/-/g, '.').replace('T', '.').replace(':', '')
@@ -49,6 +50,21 @@ export default defineConfig({
         // /.well-known/（Android アプリとの結び付けの assetlinks.json）も、アプリの画面に差し替えない
         navigateFallbackDenylist: [/\/(help|privacy)\.html(\?.*)?$/, /\/\.well-known\//],
         runtimeCaching: [
+          {
+            // 地理院タイルは CORS で取得する。<img> のまま（中身の見えない応答）で保存すると、ブラウザは1枚を平均 7MB と数えるので、
+            // 数千枚で端末の保存の上限（写真・航跡の記録と共通）に達し、それ以上保存できなくなる（CORS なら実際の大きさ、15KB ほど）
+            urlPattern: GSI_TILES,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'map-tiles',
+              fetchOptions: { mode: 'cors', credentials: 'omit' },
+              expiration: { maxEntries: 20000, maxAgeSeconds: 90 * 24 * 60 * 60 },
+              // 404 は、沖などタイルのない所。何度も取りに行かないよう、これも覚える
+              cacheableResponse: { statuses: [0, 200, 404] },
+              // CORS で取れない時は、これまでどおり <img> の要求のまま取得して表示する（保存はしない）
+              plugins: [{ handlerDidError: async ({ request }) => fetch(request) }],
+            },
+          },
           {
             urlPattern: TILE_HOSTS,
             handler: 'CacheFirst',
