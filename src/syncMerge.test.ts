@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { marksForDevice, mergeMarks, TRACK_FILE, trackFileName } from './syncMerge.ts'
+import { marksForDevice, mergeMarks, orphanMarks, TRACK_FILE, trackFileName } from './syncMerge.ts'
 import type { Mark } from './types.ts'
 
 const mark = (id: string, updatedAt: number, editedBy = 'aaaaaaaa', extra: Partial<Mark> = {}): Mark => ({
@@ -45,4 +45,12 @@ test('この端末のファイルには、この端末が最後に変更した�
 test('航跡のファイル名', () => {
   const id = '123e4567-e89b-12d3-a456-426614174000'
   assert.equal(TRACK_FILE.exec(trackFileName(id))?.[1], id)
+})
+
+test('ドライブに無い、別の端末が変更した地点は、この端末が引き受ける（アカウントを変えた後など）', () => {
+  const me = 'aaaaaaaa'
+  const local = [mark('mine', 5, me), mark('lost', 5, 'bbbbbbbb'), mark('old', 9, 'bbbbbbbb'), mark('ok', 5, 'bbbbbbbb')]
+  const remote = [mark('old', 3, 'bbbbbbbb'), mark('ok', 5, 'bbbbbbbb')]
+  const { merged } = mergeMarks(local, remote)
+  assert.deepEqual(orphanMarks(merged, remote, me).map((m) => m.id), ['lost', 'old'])
 })

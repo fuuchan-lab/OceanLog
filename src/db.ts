@@ -48,13 +48,13 @@ export async function putMark(mark: StoredMark) {
   await (await getDB()).put('marks', mark)
 }
 
-/** 同期の間に編集されていなければ、同期済みにする */
-export async function markMarksSynced(items: { id: string; updatedAt: number }[]) {
+/** 同期の間に編集されていなければ、同期済みにする（この端末が引き受けた地点は、editedBy も変える） */
+export async function markMarksSynced(items: { id: string; updatedAt: number; editedBy: string }[]) {
   const db = await getDB()
   const tx = db.transaction('marks', 'readwrite')
-  for (const { id, updatedAt } of items) {
+  for (const { id, updatedAt, editedBy } of items) {
     const cur = await tx.store.get(id)
-    if (cur && cur.updatedAt === updatedAt) await tx.store.put({ ...cur, synced: true })
+    if (cur && cur.updatedAt === updatedAt) await tx.store.put({ ...cur, editedBy, synced: true })
   }
   await tx.done
 }
@@ -81,8 +81,20 @@ export async function updateTrack(id: string, update: (t: StoredTrack) => Stored
   return next
 }
 
-export async function addPoint(point: TrackPoint) {
-  await (await getDB()).put('points', point)
+/**
+ * 記録中の航跡に、点（あれば）と、距離などの集計を、まとめて1つの処理で残す（片方だけ残ることがないように）。
+ * 帰港・削除した後なら何も書かない。電池切れなどで落ちても残るよう、端末への書き込みが済むのを待つ（strict）
+ */
+export async function recordPoint(id: string, point: TrackPoint | null, update: (t: StoredTrack) => StoredTrack): Promise<StoredTrack | undefined> {
+  const tx = (await getDB()).transaction(['tracks', 'points'], 'readwrite', { durability: 'strict' })
+  const cur = await tx.objectStore('tracks').get(id)
+  const next = cur && cur.endedAt === null && !cur.deleted ? update(cur) : cur
+  if (next && next !== cur) {
+    if (point) tx.objectStore('points').put(point).catch(() => {})
+    tx.objectStore('tracks').put(next).catch(() => {})
+  }
+  await tx.done
+  return next
 }
 
 export async function getPoints(trackId: string): Promise<TrackPoint[]> {
@@ -90,24 +102,39 @@ export async function getPoints(trackId: string): Promise<TrackPoint[]> {
   return points.sort((a, b) => a.t - b.t)
 }
 
+/** その航跡の点すべて（キーは [航跡ID, 時刻]） */
+const pointsOf = (trackId: string) => IDBKeyRange.bound([trackId], [trackId, []])
+
 /** 航跡と、その点をすべて端末から消す */
 export async function removeTrack(trackId: string) {
   const db = await getDB()
   const tx = db.transaction(['tracks', 'points'], 'readwrite')
-  await tx.objectStore('tracks').delete(trackId)
-  const index = tx.objectStore('points').index('by-track')
-  for (let cursor = await index.openCursor(trackId); cursor; cursor = await cursor.continue()) await cursor.delete()
+  tx.objectStore('tracks').delete(trackId).catch(() => {})
+  tx.objectStore('points').delete(pointsOf(trackId)).catch(() => {})
   await tx.done
 }
 
-/** 他の端末の航跡を、点ごとまとめて保存する */
+/**
+ * 他の端末の航跡を、点ごとまとめて保存する（前の内容とは入れ替える）。
+ * ダウンロードしている間に、この端末で名前を変えた・消した時は、その変更を残して何もしない
+ */
 export async function putTrackWithPoints(track: StoredTrack, points: TrackPoint[]) {
   const db = await getDB()
   const tx = db.transaction(['tracks', 'points'], 'readwrite')
-  await tx.objectStore('tracks').put(track)
-  for (const p of points) await tx.objectStore('points').put(p)
+  const cur = await tx.objectStore('tracks').get(track.id)
+  if (!cur || cur.synced) {
+    const store = tx.objectStore('points')
+    store.delete(pointsOf(track.id)).catch(() => {})
+    // 失敗は tx.done で受け取る
+    for (const p of points) store.put(p).catch(() => {})
+    tx.objectStore('tracks').put(track).catch(() => {})
+  }
   await tx.done
 }
+
+let epoch = 0
+/** 「未同期に戻す」をするたびに変わる番号。前のアカウントの同期が残っていて、後から「同期済み」にしてしまうのを防ぐ */
+export const syncEpoch = () => epoch
 
 /**
  * ログアウト・アカウントの切り替えの時に、すべてを「未同期」に戻す。
@@ -115,6 +142,7 @@ export async function putTrackWithPoints(track: StoredTrack, points: TrackPoint[
  * 次にログインしたアカウントのドライブへ、改めて送る
  */
 export async function markAllUnsynced() {
+  epoch++
   const db = await getDB()
   const tx = db.transaction(['marks', 'tracks'], 'readwrite')
   for (const m of await tx.objectStore('marks').getAll()) await tx.objectStore('marks').put({ ...m, synced: false })
@@ -137,6 +165,15 @@ export async function putPhoto(id: string, blob: Blob, synced = false) {
   await (await getDB()).put('photos', { id, data, type: blob.type || 'image/jpeg', synced })
   photoSynced.set(id, synced)
   if (!synced) freshPhotos.add(id)
+  photoListeners.forEach((f) => f(id))
+}
+
+const photoListeners = new Set<(id: string) => void>()
+
+/** 写真が端末に入った時に知らせる（ほかの端末の写真を、同期で取ってきた時など） */
+export function onPhotoSaved(listener: (id: string) => void): () => void {
+  photoListeners.add(listener)
+  return () => void photoListeners.delete(listener)
 }
 
 export async function getPhoto(id: string): Promise<Blob | null> {

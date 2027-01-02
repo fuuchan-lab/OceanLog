@@ -24,6 +24,16 @@ export function marksForDevice(marks: Mark[], deviceId: string): Mark[] {
   return marks.filter((m) => m.editedBy === deviceId).sort((a, b) => a.createdAt - b.createdAt)
 }
 
+/**
+ * 別の端末が最後に変更した地点のうち、ドライブのどのファイルにも（同じか新しい内容が）無いもの。
+ * アカウントを変えた時・フォルダーを作り直した時に起きる。この端末のファイルに書かないと、ドライブに送られないままになる
+ */
+export function orphanMarks(merged: Mark[], remote: Mark[], deviceId: string): Mark[] {
+  const remoteAt = new Map<string, number>()
+  for (const r of remote) remoteAt.set(r.id, Math.max(r.updatedAt, remoteAt.get(r.id) ?? -Infinity))
+  return merged.filter((m) => m.editedBy !== deviceId && (remoteAt.get(m.id) ?? -Infinity) < m.updatedAt)
+}
+
 export const MARKS_FILE = /^marks-([a-z0-9]{8})\.json$/
 export const TRACK_FILE = /^track-([0-9a-f-]{36})\.json$/
 

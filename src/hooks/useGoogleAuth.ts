@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { describeError, isNetworkError, needsUserGesture } from '../errors.ts'
+import { describeError, isNetworkError, isTemporaryError, needsUserGesture } from '../errors.ts'
 import type { Vars } from '../i18n/context.ts'
 import type { MessageKey } from '../i18n/messages.ts'
 import { markAllUnsynced } from '../db.ts'
@@ -113,9 +113,9 @@ export function useGoogleAuth() {
         setAccount(next)
         return true
       } catch (e) {
-        // 電波がないだけなら、ログインを取り消さない。前回のアカウントのまま開き、ネットが戻ったら再接続する
+        // 電波がない・Google が混んでいるだけなら、ログインを取り消さない。前回のアカウントのまま開き、ネットが戻ったら再接続する
         const cached = loadCachedAccount()
-        if ((restoring || reauth) && cached && (isNetworkError(e) || navigator.onLine === false)) {
+        if ((restoring || reauth) && cached && (isNetworkError(e) || isTemporaryError(e) || navigator.onLine === false)) {
           offlineRestored.current = true
           setAccount(cached)
           return true

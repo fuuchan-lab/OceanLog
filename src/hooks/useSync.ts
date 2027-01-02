@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { describeError, isNetworkError, needsUserGesture } from '../errors.ts'
-import { syncAll, type PrefsAccess, type ProfileAccess } from '../sync.ts'
+import { FOLDER_GONE, forgetFolder } from '../drive.ts'
+import { SYNC_CANCELLED, syncAll, type PrefsAccess, type ProfileAccess } from '../sync.ts'
 import type { DriveAccount } from './useGoogleAuth.ts'
 
 export interface SyncState {
@@ -61,7 +62,18 @@ export function useSync(account: DriveAccount | null, profile: ProfileAccess, pr
       // 送っている間に消した航跡などは、ここで一覧に反映する
       onRemoteChangeRef.current()
     } catch (e) {
+      const message = e instanceof Error ? e.message : ''
+      // 途中でログアウト・アカウントの切り替えがあっただけ
+      if (message === SYNC_CANCELLED) {
+        setStatus('idle')
+        return
+      }
       console.error('[sync]', e)
+      // 保存先のフォルダーが無くなっていた: 次のタップでつなぎ直し、フォルダーを作り直して、端末の記録を全部送り直す
+      if (message === FOLDER_GONE) {
+        forgetFolder()
+        onAuthExpiredRef.current()
+      }
       // ログインの期限（約1時間）が切れ、操作なしでは取り直せなかった: 次に画面をタップした時に取り直す
       if (needsUserGesture(e)) onAuthExpiredRef.current()
       setStatus(isNetworkError(e) ? 'offline' : 'error')

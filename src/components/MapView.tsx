@@ -9,7 +9,7 @@ import type { HomePort } from '../profile.ts'
 import { isValidTileUrl, type Settings } from '../settings.ts'
 import { BASE_LAYERS, GEBCO_WMS, SEAMARKS } from '../tiles.ts'
 import { MARK_ICONS, type Mark, type TrackPoint } from '../types.ts'
-import { splitSegments } from '../voyage.ts'
+import { GAP_MS, splitSegments } from '../voyage.ts'
 import type { Hazard, WaterLevel } from '../hazards.ts'
 import type { MsilSettings } from '../msil.ts'
 import { coastalLayer } from './coastalLayer.ts'
@@ -126,12 +126,20 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 const markIcon = (emoji: string, cls = '') =>
   L.divIcon({ className: `mark-icon ${cls}`, iconSize: [30, 30], iconAnchor: [15, 28], html: `<span>${emoji}</span>` })
 
-/** 航跡の表示: 点（1分おき）・区間の中は実線・記録がない区間は点線 */
-function trackLayer(points: TrackPoint[], cls: string): L.LayerGroup {
+/** 航跡の点（1分おき）。タップで時刻 */
+const trackDot = (p: TrackPoint, cls: string) =>
+  L.circleMarker([p.lat, p.lon], { radius: 3.5, className: `${cls}-dot`, weight: 1.5 }).bindTooltip(
+    new Date(p.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  )
+
+/** 航跡の表示: 点（1分おき）・区間の中は実線・記録がない区間は点線。line は最後の区間の線 */
+function trackLayer(points: TrackPoint[], cls: string): { group: L.LayerGroup; line: L.Polyline | null } {
   const group = L.layerGroup()
+  let line: L.Polyline | null = null
   const segments = splitSegments(points)
   segments.forEach((seg, i) => {
-    group.addLayer(L.polyline(seg.map((p) => [p.lat, p.lon] as L.LatLngTuple), { className: cls, weight: 3 }))
+    line = L.polyline(seg.map((p) => [p.lat, p.lon] as L.LatLngTuple), { className: cls, weight: 3 })
+    group.addLayer(line)
     const next = segments[i + 1]
     if (next) {
       const a = seg[seg.length - 1]
@@ -139,14 +147,8 @@ function trackLayer(points: TrackPoint[], cls: string): L.LayerGroup {
       group.addLayer(L.polyline([[a.lat, a.lon], [b.lat, b.lon]], { className: `${cls} track-gap`, weight: 2, dashArray: '4 6' }))
     }
   })
-  for (const p of points) {
-    group.addLayer(
-      L.circleMarker([p.lat, p.lon], { radius: 3.5, className: `${cls}-dot`, weight: 1.5 }).bindTooltip(
-        new Date(p.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      ),
-    )
-  }
-  return group
+  for (const p of points) group.addLayer(trackDot(p, cls))
+  return { group, line }
 }
 
 /** Leaflet の地図（海図）。React からは、表示する中身を渡すだけにする */
@@ -162,7 +164,7 @@ export function MapView({ settings, fix, follow, onUserMove, livePoints, shownTr
     ship?: L.Marker
     shipCourse?: number | null
     accuracy?: L.Circle
-    live?: L.LayerGroup
+    live?: { group: L.LayerGroup; line: L.Polyline | null; points: TrackPoint[] }
     shown?: L.LayerGroup
     marks?: L.LayerGroup
     ports?: L.LayerGroup
@@ -282,8 +284,20 @@ export function MapView({ settings, fix, follow, onUserMove, livePoints, shownTr
     const m = map.current
     if (!m) return
     const l = layers.current
-    l.live?.remove()
-    l.live = trackLayer(livePoints, 'track-live').addTo(m)
+    const prev = l.live
+    const added = livePoints.at(-1)
+    const last = prev?.points.at(-1)
+    // 同じ区間に1点増えただけなら、全部は作り直さずに足す（長い航海では数千点になる）
+    if (prev?.line && added && last && livePoints.length === prev.points.length + 1 && livePoints.at(-2) === last && added.t - last.t < GAP_MS) {
+      prev.line.addLatLng([added.lat, added.lon])
+      prev.group.addLayer(trackDot(added, 'track-live'))
+      prev.points = livePoints
+      return
+    }
+    prev?.group.remove()
+    const next = trackLayer(livePoints, 'track-live')
+    next.group.addTo(m)
+    l.live = { ...next, points: livePoints }
   }, [livePoints])
 
   // 一覧から選んだ航跡
@@ -294,7 +308,7 @@ export function MapView({ settings, fix, follow, onUserMove, livePoints, shownTr
     l.shown?.remove()
     l.shown = undefined
     if (shownTrack && shownTrack.length > 0) {
-      l.shown = trackLayer(shownTrack, 'track-shown').addTo(m)
+      l.shown = trackLayer(shownTrack, 'track-shown').group.addTo(m)
       m.fitBounds(L.latLngBounds(shownTrack.map((p) => [p.lat, p.lon] as L.LatLngTuple)), { padding: [30, 30] })
       cb.current.onUserMove()
     }

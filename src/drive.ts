@@ -299,6 +299,25 @@ export async function ensureSubfolder(parentId: string, name: string): Promise<s
   return ((await created.json()) as { id: string }).id
 }
 
+/** 保存先のフォルダーが、ゴミ箱に入れられた・消された */
+export const FOLDER_GONE = 'drive-folder-gone'
+
+/** 保存先のフォルダーが、今もあるか（ゴミ箱に入れられていないか） */
+export async function folderExists(folderId: string): Promise<boolean> {
+  try {
+    const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${folderId}?fields=trashed`)
+    return ((await res.json()) as { trashed?: boolean }).trashed !== true
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith('drive-request-failed-404')) return false
+    throw e
+  }
+}
+
+/** 覚えている保存先のフォルダーを忘れる（次のログインで探し直す・作り直す） */
+export function forgetFolder() {
+  folderIdCache = null
+}
+
 /** フォルダー内のファイルを全件取得する */
 export async function listFolderFiles(folderId: string): Promise<DriveFile[]> {
   const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`)

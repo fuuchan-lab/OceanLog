@@ -33,3 +33,8 @@ export function isNetworkError(e: unknown): boolean {
   if (e instanceof TypeError) return true
   return e instanceof Error && e.message === 'google-identity-not-loaded'
 }
+
+/** Google 側の一時的な失敗（混雑・障害）か。待てば直るので、ログアウトしない */
+export function isTemporaryError(e: unknown): boolean {
+  return e instanceof Error && /^drive-request-failed-(429|5\d\d|403 (userR|r)ateLimitExceeded)/.test(e.message)
+}
