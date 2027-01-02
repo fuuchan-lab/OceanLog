@@ -50,8 +50,11 @@ export function useJmaWarnings(points: (LatLon | null)[], lang: 'ja' | 'en'): Wa
     // 近い位置（2km 以内）は1回だけ調べる
     const unique = targets.filter((p, i) => targets.findIndex((q) => distance(p, q) < 2000) === i)
     let cancelled = false
+    let triedAt = 0
     const run = async () => {
-      if (navigator.onLine === false) return
+      // 画面に出ていない間は取りに行かない（戻った時に取り直す）
+      if (navigator.onLine === false || document.visibilityState !== 'visible') return
+      triedAt = Date.now()
       const results = await Promise.allSettled(unique.map((p) => fetchWarnings(p, lang)))
       if (cancelled) return
       const failed = results.find((r) => r.status === 'rejected')
@@ -76,11 +79,16 @@ export function useJmaWarnings(points: (LatLon | null)[], lang: 'ja' | 'en'): Wa
     }
     void run()
     const timer = setInterval(() => void run(), REFRESH_MS)
+    const onVisible = () => {
+      if (Date.now() - triedAt >= REFRESH_MS) void run()
+    }
     window.addEventListener('online', run)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       cancelled = true
       clearInterval(timer)
       window.removeEventListener('online', run)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [key, lang])
 

@@ -1,5 +1,5 @@
 import { fmtNum, fmtTime } from '../format.ts'
-import type { ConditionsState } from '../hooks/useConditions.ts'
+import { weatherTime, type ConditionsState } from '../hooks/useConditions.ts'
 import { useOnline } from '../hooks/useOnline.ts'
 import { LOCALES } from '../i18n/context.ts'
 import { useI18n } from '../i18n/useI18n.ts'
@@ -16,7 +16,7 @@ export function WeatherCard({ state, onRefresh, unit, at }: { state: ConditionsS
   const data = state.data
   const w = data?.weather
   const view = w ? describeWeather(w.pressure.weather.code, w.pressure.weather.isDay, t) : null
-  const trend = w && data ? assessTrend(w.pressure, t, data.fetchedAt) : null
+  const trend = w && data ? assessTrend(w.pressure, t, weatherTime(data)) : null
   const u = WIND_UNIT_LABEL[unit]
   const sp = (ms: number) => fmtNum(convertWind(ms, unit), unit === 'ms' ? 1 : 0)
 
@@ -63,7 +63,7 @@ export function WeatherCard({ state, onRefresh, unit, at }: { state: ConditionsS
             </div>
           </div>
           {/* 天気・風・気圧を、同じ時間の軸で */}
-          <WeatherTimeline weather={w} now={data.fetchedAt} unit={unit} />
+          <WeatherTimeline weather={w} now={weatherTime(data)} unit={unit} />
           <p className="muted small">{t('timeline.hint', { u })}</p>
           {trend && (
             <p className={`banner banner-${trend.level}`} role={trend.level === 'warning' || trend.level === 'caution' ? 'alert' : undefined}>
@@ -90,7 +90,7 @@ export function WeatherCard({ state, onRefresh, unit, at }: { state: ConditionsS
             </div>
           </div>
           <p className="muted small">
-            {t('cond.fetchedAt', { time: fmtTime(data.fetchedAt, LOCALES[lang]) })}
+            {t('cond.fetchedAt', { time: fmtTime(weatherTime(data), LOCALES[lang]) })}
             {!online && ` · ${t('cond.offline')}`}
           </p>
         </>

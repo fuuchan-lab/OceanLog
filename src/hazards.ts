@@ -38,6 +38,15 @@ function parseLevel(v: string | undefined): WaterLevel {
   return 'unknown'
 }
 
+/**
+ * Overpass が途中で失敗した応答か。時間切れ・メモリ不足の時も HTTP 200 で、空（または一部だけ）の結果に remark が付いて返る。
+ * 「危険物なし」と取り違えないために見分ける
+ */
+export function overpassFailed(data: unknown): boolean {
+  const remark = (data as { remark?: unknown } | null)?.remark
+  return typeof remark === 'string' && /error/i.test(remark)
+}
+
 export function parseOverpass(data: unknown): Hazard[] {
   const elements = (data as { elements?: OverpassElement[] })?.elements
   if (!Array.isArray(elements)) return []

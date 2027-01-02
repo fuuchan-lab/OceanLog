@@ -5,13 +5,15 @@ import { checkedToday, checklistItems } from './equipment.ts'
 import { Header } from './components/Header.tsx'
 import { RenewalNotice } from './components/RenewalNotice.tsx'
 import type { LatLon } from './geo.ts'
-import { useConditions } from './hooks/useConditions.ts'
+import { useConditions, weatherTime } from './hooks/useConditions.ts'
 import { useGeolocation } from './hooks/useGeolocation.ts'
 import { useGoogleAuth } from './hooks/useGoogleAuth.ts'
 import { useJmaWarnings } from './hooks/useJmaWarnings.ts'
 import { marksToHazards, useOsmHazards } from './hooks/useHazards.ts'
 import { useLog } from './hooks/useLog.ts'
+import { useMinute } from './hooks/useMinute.ts'
 import { useSync } from './hooks/useSync.ts'
+import { useWakeLock } from './hooks/useWakeLock.ts'
 import { useI18n } from './i18n/useI18n.ts'
 import { loadProfile, saveProfile, upcomingRenewals, type Profile } from './profile.ts'
 import { portLevels, sunsetAlert, tideAlert, tideCrossing, waveRisk } from './safety.ts'
@@ -53,7 +55,7 @@ export default function App() {
   const requestSync = useRef<() => void>(() => {})
   const [autoReturned, setAutoReturned] = useState(false)
   const log = useLog(
-    fix,
+    geo.stale ? null : fix,
     () => requestSync.current(),
     () => {
       setAutoReturned(true)
@@ -152,6 +154,8 @@ export default function App() {
   const port = profile.ports.find((p) => p.id === profile.activePortId) ?? profile.ports[0] ?? null
   // 「出港」を押してから帰港するまでが「航行モード」
   const underway = log.activeTrack !== null
+  // 記録中は、どの画面を見ていても画面を消さない（画面が消えると位置が届かず、記録が止まる）
+  useWakeLock(underway)
   // 天気・波・潮・日の出の基準の場所: 海に出るまでは出航地、出港してからは現在地（出航地が未登録なら現在地）
   // 波・気象と日没・干満の画面では、現在地と出航地を切り替えられる（出港・帰港した時は、自動の選択に戻す）
   const [basisChoice, setBasisChoice] = useState<'here' | 'port' | null>(null)
@@ -175,10 +179,11 @@ export default function App() {
   const alert =
     warnings.areas.some((a) => a.list.length > 0) ||
     (data?.marine ? waveRisk(data.marine.waves, profile.boat.dangerWave, Date.now()).level === 'warning' : false) ||
-    (data?.weather ? assessTrend(data.weather.pressure, t, data.fetchedAt).level === 'warning' : false)
+    (data?.weather ? assessTrend(data.weather.pressure, t, weatherTime(data)).level === 'warning' : false)
 
   // 日没・干満のボタンの「！」: 出航地の危険潮位が近い・日没が近い（日出から日没までの航行限定の船）
   const portTide = usePortTide(port)
+  useMinute()
   const now = Date.now()
   const here = basis
   const noon = new Date(now)
@@ -194,7 +199,7 @@ export default function App() {
   const equipDone = equipItems.filter((i) => equipChecked.includes(i.id)).length
 
   // 免許の更新・次回の船舶検査（1か月前から知らせる）
-  const renewals = useMemo(() => upcomingRenewals(profile, Date.now()), [profile])
+  const renewals = useMemo(() => upcomingRenewals(profile, noon.getTime()), [profile, noon.getTime()]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = (tab: View) => {
     setView(tab)

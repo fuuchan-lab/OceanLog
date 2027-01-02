@@ -54,6 +54,8 @@ export function CameraModal({ onCapture, onClose, onPickFile }: Props) {
   const { t } = useI18n()
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  /** 閉じた・選び直した後に開いたカメラを、つけたままにしないための番号 */
+  const session = useRef(0)
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
@@ -62,12 +64,14 @@ export function CameraModal({ onCapture, onClose, onPickFile }: Props) {
   const [portrait, setPortrait] = useState(false)
 
   const stop = () => {
+    session.current++
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
   }
 
   const start = useCallback(async (id: string) => {
     stop()
+    const mine = session.current
     setReady(false)
     setError(null)
     try {
@@ -79,6 +83,10 @@ export function CameraModal({ onCapture, onClose, onPickFile }: Props) {
           height: { ideal: 1080 },
         },
       })
+      if (session.current !== mine) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
       streamRef.current = stream
       const track = stream.getVideoTracks()[0]
       if (track) void disableCameraEffects(track)
@@ -93,6 +101,7 @@ export function CameraModal({ onCapture, onClose, onPickFile }: Props) {
       setDevices(all.filter((d) => d.kind === 'videoinput'))
       setDeviceId(stream.getVideoTracks()[0]?.getSettings().deviceId ?? id)
     } catch (e) {
+      if (session.current !== mine) return
       console.error('[camera]', e)
       setError(describeError(e))
     }

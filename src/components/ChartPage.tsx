@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { fmtDuration, fmtNum } from '../format.ts'
+import { fmtDuration, fmtNum, fmtTime } from '../format.ts'
 import { distance, formatDM, msToKnots, NM, trueHeading, type LatLon } from '../geo.ts'
 import type { GeoState } from '../hooks/useGeolocation.ts'
 import type { LogState } from '../hooks/useLog.ts'
@@ -35,30 +35,6 @@ interface Props {
   onMsil: (m: MsilSettings) => void
   /** 地図の中心が変わった時（危険物の取得の範囲に使う） */
   onMapCenter: (c: LatLon) => void
-}
-
-/** 画面を消さないようにする（航跡の記録中）。対応していない端末では何もしない */
-function useWakeLock(active: boolean) {
-  useEffect(() => {
-    if (!active || !('wakeLock' in navigator)) return
-    let lock: WakeLockSentinel | null = null
-    const request = async () => {
-      try {
-        lock = await navigator.wakeLock.request('screen')
-      } catch {
-        // 省電力モードなどで断られても、記録は続ける
-      }
-    }
-    void request()
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void request()
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisible)
-      void lock?.release()
-    }
-  }, [active])
 }
 
 const LAYERS: BaseLayer[] = ['gsi-pale', 'gsi-photo', 'osm', 'gebco']
@@ -114,7 +90,6 @@ export function ChartPage({ geo, log, profile, settings, onSettings, onSelectPor
   useEffect(() => setFocusNow(focus), [focus])
   const active = log.activeTrack
   const compass = useCompass()
-  useWakeLock(active !== null)
   // 航行モード中は、地図をスマホの向きに合わせて回す（コンパスは磁北なので、偏角を直して真北にそろえる）
   const headingUp = active !== null && settings.headingUp && compass.heading !== null
   const at = fix ?? profile.ports[0] ?? { lat: 35, lon: 139 }
@@ -136,10 +111,12 @@ export function ChartPage({ geo, log, profile, settings, onSettings, onSelectPor
     : profile.ports.find((p) => p.id === profile.activePortId)
 
   const openNewMark = () => {
-    const at = fix ?? center
+    // 前回の位置しか無い時は「現在地」として記録しない
+    const here = geo.stale ? null : fix
+    const at = here ?? center ?? fix
     if (!at) return
     const positions = [
-      ...(fix ? [{ label: t('mark.here'), at: { lat: fix.lat, lon: fix.lon } }] : []),
+      ...(here ? [{ label: t('mark.here'), at: { lat: here.lat, lon: here.lon } }] : []),
       ...(center ? [{ label: t('mark.mapCenter'), at: center }] : []),
     ]
     setMarkForm({ draft: { name: '', note: '', kind: 'point', lat: at.lat, lon: at.lon }, edit: undefined })
@@ -192,6 +169,7 @@ export function ChartPage({ geo, log, profile, settings, onSettings, onSelectPor
                   </>
                 )}
               </span>
+              {geo.stale && <span>{t('pos.stale', { time: fmtTime(fix.t, LOCALES[lang]) })}</span>}
             </>
           ) : (
             <span>{geo.errorCode ? t(geo.errorCode === 1 ? 'pos.denied' : 'pos.unavailable') : t('pos.waiting')}</span>
@@ -370,7 +348,8 @@ export function ChartPage({ geo, log, profile, settings, onSettings, onSelectPor
             if (portId) onSelectPort(portId)
             setDepartOpen(false)
             setFollow(true)
-            void log.startTrack(name, fix)
+            // 前回の位置（別の場所かもしれない）は、出港地点にしない。最初に届いた位置を使う
+            void log.startTrack(name, geo.stale ? null : fix)
           }}
           locale={LOCALES[lang]}
         />

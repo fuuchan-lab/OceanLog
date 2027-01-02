@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cellBounds, cellKey, cellsAround, nearbyHazards, overpassQuery, parseOverpass, type Hazard } from './hazards.ts'
+import { cellBounds, cellKey, cellsAround, nearbyHazards, overpassFailed, overpassQuery, parseOverpass, type Hazard } from './hazards.ts'
 
 test('Overpass の結果から暗岩・洗岩・沈船を取り出す', () => {
   const list = parseOverpass({
@@ -41,4 +41,10 @@ test('近くの危険物を近い順に', () => {
     ['a', 'b'],
   )
   assert.ok(near[0].bearing < 1)
+})
+
+test('Overpass の時間切れ（200 で空の結果）は、危険物なしと取り違えない', () => {
+  assert.equal(overpassFailed({ elements: [], remark: 'runtime error: Query timed out in "query" at line 1 after 26 seconds.' }), true)
+  assert.equal(overpassFailed({ elements: [] }), false)
+  assert.equal(overpassFailed(null), false)
 })

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { fmtDuration, fmtNum, fmtTime } from '../format.ts'
 import { NM } from '../geo.ts'
-import type { Conditions } from '../hooks/useConditions.ts'
+import { weatherTime, type Conditions } from '../hooks/useConditions.ts'
 import type { Fix } from '../hooks/useGeolocation.ts'
 import type { WarningsState } from '../hooks/useJmaWarnings.ts'
 import { usePortTide } from '../hooks/usePortTide.ts'
@@ -186,7 +186,7 @@ export function SafetyCard({ fix, conditions, profile, warnings, hazards, underw
 
     // 気圧の急な変化（頭痛ログと同じ判定）
     if (conditions?.weather) {
-      const trend = assessTrend(conditions.weather.pressure, t, conditions.fetchedAt)
+      const trend = assessTrend(conditions.weather.pressure, t, weatherTime(conditions))
       if (trend.level === 'warning' || trend.level === 'caution') {
         list.push({ level: trend.level, icon: '📉', text: trend.message })
       }

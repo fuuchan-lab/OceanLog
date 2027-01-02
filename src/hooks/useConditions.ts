@@ -9,6 +9,29 @@ export interface Conditions {
   /** 取得した場所と時刻 */
   at: LatLon
   fetchedAt: number
+  /** 片方だけ取れなかった時に残した、前の天気・海のデータを取得した時刻 */
+  weatherAt?: number
+  marineAt?: number
+}
+
+/** 天気・気圧を取得した時刻 */
+export const weatherTime = (c: Conditions) => c.weatherAt ?? c.fetchedAt
+
+/** 前の結果を残すのは、この時間まで（予報はその先の時間も含む） */
+const KEEP_MS = 3 * 3_600_000
+
+/**
+ * 天気か海の片方だけ取れなかった時に、近くの・新しい前の結果があれば残す
+ * （電波の弱い所で、波高や気圧の警告が黙って消えないように）
+ */
+export function keepPrevious(next: Conditions, prev: Conditions | null): Conditions {
+  if (!prev || distance(prev.at, next.at) > REFRESH_DISTANCE) return next
+  const out = { ...next }
+  const weatherAt = prev.weatherAt ?? prev.fetchedAt
+  const marineAt = prev.marineAt ?? prev.fetchedAt
+  if (!out.weather && prev.weather && next.fetchedAt - weatherAt < KEEP_MS) Object.assign(out, { weather: prev.weather, weatherAt })
+  if (!out.marine && prev.marine && next.fetchedAt - marineAt < KEEP_MS) Object.assign(out, { marine: prev.marine, marineAt })
+  return out
 }
 
 export interface ConditionsState {
@@ -41,8 +64,10 @@ export function useConditions(pos: LatLon | null) {
   const [state, setState] = useState<ConditionsState>(() => ({ data: loadCache(), loading: false, error: null }))
   const busy = useRef(false)
   const posRef = useRef(pos)
+  const dataRef = useRef(state.data)
   useEffect(() => {
     posRef.current = pos
+    dataRef.current = state.data
   })
 
   const refresh = useCallback(async () => {
@@ -54,12 +79,13 @@ export function useConditions(pos: LatLon | null) {
       // 陸の上などで海のデータがない時も、天気だけは出す
       const [weather, marine] = await Promise.allSettled([fetchWeather(at.lat, at.lon), fetchMarine(at.lat, at.lon)])
       if (weather.status === 'rejected' && marine.status === 'rejected') throw weather.reason
-      const data: Conditions = {
+      const fetched: Conditions = {
         weather: weather.status === 'fulfilled' ? weather.value : null,
         marine: marine.status === 'fulfilled' ? marine.value : null,
         at: { lat: at.lat, lon: at.lon },
         fetchedAt: Date.now(),
       }
+      const data = keepPrevious(fetched, dataRef.current)
       try {
         localStorage.setItem(CACHE_KEY, JSON.stringify(data))
       } catch {

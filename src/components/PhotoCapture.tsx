@@ -49,7 +49,12 @@ export function PhotoCapture({ label, document: isDoc, onPhoto, maxSide }: Props
   const onFile = async (file: Blob | undefined, guide?: Quad) => {
     if (!file) return
     if (!isDoc) {
-      onPhoto(await shrinkImage(file, maxSide))
+      try {
+        onPhoto(await shrinkImage(file, maxSide))
+      } catch (e) {
+        console.error('[photo-load]', e)
+        setError(`${t('scan.failed')} (${describeError(e)})`)
+      }
       return
     }
     setStage({ kind: 'loading' })

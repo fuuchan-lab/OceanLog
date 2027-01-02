@@ -21,6 +21,21 @@ type Listener = (p: OcrProgress) => void
 let workerPromise: Promise<Worker> | null = null
 let listener: Listener | null = null
 
+/** 使い終わってこの時間たったら、読み取りの部品（100MB 以上のメモリーを使う）を片付ける。次に使う時は、端末に保存した分から作り直す */
+const IDLE_MS = 60_000
+let idleTimer: ReturnType<typeof setTimeout> | undefined
+let running = 0
+
+function releaseWhenIdle() {
+  clearTimeout(idleTimer)
+  idleTimer = setTimeout(() => {
+    if (running > 0 || !workerPromise) return
+    const old = workerPromise
+    workerPromise = null
+    void old.then((w) => w.terminate()).catch(() => {})
+  }, IDLE_MS)
+}
+
 function getWorker(): Promise<Worker> {
   workerPromise ??= (async () => {
     // 大きいライブラリなので、使う時だけ読み込む
@@ -48,6 +63,7 @@ export interface OcrResult {
 
 export async function recognize(image: HTMLCanvasElement, onProgress?: Listener): Promise<OcrResult> {
   listener = onProgress ?? null
+  running++
   try {
     const worker = await getWorker()
     const { data } = await worker.recognize(image, {}, { text: true, blocks: true })
@@ -63,5 +79,7 @@ export async function recognize(image: HTMLCanvasElement, onProgress?: Listener)
     return { text: data.text.trim(), lines }
   } finally {
     listener = null
+    running--
+    releaseWhenIdle()
   }
 }

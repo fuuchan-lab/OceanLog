@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { cellsAround, overpassQuery, parseOverpass, type Hazard } from '../hazards.ts'
+import { cellsAround, overpassFailed, overpassQuery, parseOverpass, type Hazard } from '../hazards.ts'
 import type { LatLon } from '../geo.ts'
 import type { Mark } from '../types.ts'
 
@@ -11,7 +11,12 @@ interface Cached {
   list: Hazard[]
 }
 
+/** 端末に保存できなかった分（容量がないなど）。アプリを開いている間だけ使う */
+const memory = new Map<string, Cached>()
+
 function load(cell: string): Cached | null {
+  const kept = memory.get(cell)
+  if (kept) return kept
   try {
     const raw = localStorage.getItem(KEY(cell))
     return raw ? (JSON.parse(raw) as Cached) : null
@@ -48,7 +53,9 @@ async function fetchCell(cell: string): Promise<Hazard[]> {
     body: `data=${encodeURIComponent(overpassQuery(cell))}`,
   })
   if (!res.ok) throw new Error(`overpass-${res.status}`)
-  return parseOverpass(await res.json())
+  const data: unknown = await res.json()
+  if (overpassFailed(data)) throw new Error('overpass-incomplete')
+  return parseOverpass(data)
 }
 
 /** 自分で記録した暗岩・洗岩・危険の地点を、危険物として扱う */
@@ -77,6 +84,24 @@ export function useOsmHazards(center: LatLon | null): Hazard[] {
   const [version, setVersion] = useState(0)
   const cells = useMemo(() => (center ? cellsAround(center) : []), [center?.lat.toFixed(1), center?.lon.toFixed(1)]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 取れなかったマスは、電波が戻った時と10分ごとに、同じ場所にいてももう一度試す
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === 'visible') setRetry((n) => n + 1)
+    }
+    const onOnline = () => {
+      failedAt.clear()
+      again()
+    }
+    const timer = setInterval(again, 10 * 60_000)
+    window.addEventListener('online', onOnline)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('online', onOnline)
+    }
+  }, [])
+
   useEffect(() => {
     if (cells.length === 0 || navigator.onLine === false) return
     let cancelled = false
@@ -90,8 +115,10 @@ export function useOsmHazards(center: LatLon | null): Hazard[] {
           const list = await fetchCell(cell)
           try {
             localStorage.setItem(KEY(cell), JSON.stringify({ at: Date.now(), list }))
+            memory.delete(cell)
           } catch {
-            // 保存できなくても、その回は表示できる（次の取得で取り直す）
+            // 保存できなくても、その回は表示する
+            memory.set(cell, { at: Date.now(), list })
           }
           if (!cancelled) setVersion((v) => v + 1)
         } catch {
@@ -104,7 +131,7 @@ export function useOsmHazards(center: LatLon | null): Hazard[] {
     return () => {
       cancelled = true
     }
-  }, [cells])
+  }, [cells, retry])
 
   return useMemo(() => {
     void version

@@ -35,6 +35,9 @@ function loadLastFix(): Fix | null {
 /** 最後の位置を保存する間隔（位置は1秒ごとに届くので、毎回は書き込まない） */
 const SAVE_FIX_MS = 10_000
 
+/** 画面に戻った時、最後に届いた位置がこれより古ければ「前回の位置」として扱う */
+const RESUME_STALE_MS = 60_000
+
 /** 止まっているとみなす速さ (m/s)。GPS の揺れで針路がふらつかないように */
 const STILL_MS = 0.4
 
@@ -54,6 +57,7 @@ export function useGeolocation(): GeoState & { stale: boolean } {
     }
     let prev: Fix | null = null
     let savedAt = 0
+    let gotAt = 0
     const id = navigator.geolocation.watchPosition(
       (p) => {
         const base = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, t: p.timestamp }
@@ -68,6 +72,7 @@ export function useGeolocation(): GeoState & { stale: boolean } {
         if (speed !== null && speed < STILL_MS) course = null
         const fix: Fix = { ...base, speed, course }
         prev = fix
+        gotAt = Date.now()
         setFresh(true)
         setState({ fix, errorCode: null, errorDetail: null })
         if (Date.now() - savedAt < SAVE_FIX_MS) return
@@ -81,7 +86,15 @@ export function useGeolocation(): GeoState & { stale: boolean } {
       (e) => setState((s) => ({ ...s, errorCode: e.code, errorDetail: `${e.code}: ${e.message}` })),
       { enableHighAccuracy: true, maximumAge: 5_000, timeout: 30_000 },
     )
-    return () => navigator.geolocation.clearWatch(id)
+    // 画面を閉じている間は位置が届かない。戻ってすぐは、閉じる前の位置を今の位置として扱わない
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - gotAt > RESUME_STALE_MS) setFresh(false)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      navigator.geolocation.clearWatch(id)
+    }
   }, [])
 
   return { ...state, stale: !fresh }
